@@ -45,25 +45,52 @@ export function renderBrandingLayer(
   targetHeight: number
 ): void {
   if (state.mode === "photocard") {
-    // 1. Render dynamic decorative frame
-    renderDynamicFrame(ctx, targetWidth, targetHeight, state.photocard.frameStyle);
-
-    // 2. Render independent Biqolpo logo
+    const style = state.photocard.frameStyle;
     const logoAsset = state.photocard.useWhiteLogo ? state.logos.white : state.logos.default;
-    if (logoAsset && logoAsset.loaded && logoAsset.bitmap) {
-      renderLogo({
-        ctx,
-        canvasWidth: targetWidth,
-        canvasHeight: targetHeight,
-        logo: logoAsset,
-        placement: state.photocard.logoPlacement,
-        scale: state.photocard.logoScale,
-        offsetXPercent: state.photocard.logoOffsetX,
-        offsetYPercent: state.photocard.logoOffsetY,
+
+    if (style !== "none") {
+      // 1. Render dynamic frame (badge boxes for delivery-update / customer-review are rendered here)
+      renderDynamicFrame(ctx, targetWidth, targetHeight, style, {
+        badgePosition: state.photocard.badgePosition,
+        customerReviewSwap: state.photocard.customerReviewSwap,
+        logoAsset,
+        useWhiteLogo: state.photocard.useWhiteLogo,
       });
+
+      // 2. For minimal frame designs (clean, double, corner-accent, premium, offset), render the independent logo layer
+      if (!style.startsWith("delivery-") && style !== "delivery-update" && style !== "customer-review") {
+        if (logoAsset && logoAsset.loaded && logoAsset.bitmap) {
+          renderLogo({
+            ctx,
+            canvasWidth: targetWidth,
+            canvasHeight: targetHeight,
+            logo: logoAsset,
+            placement: state.photocard.logoPlacement,
+            scale: state.photocard.logoScale,
+            offsetXPercent: state.photocard.logoOffsetX,
+            offsetYPercent: state.photocard.logoOffsetY,
+            shadow: state.photocard.shadow,
+          });
+        }
+      }
+    } else {
+      // When frameStyle is "none", render logo if present
+      if (logoAsset && logoAsset.loaded && logoAsset.bitmap) {
+        renderLogo({
+          ctx,
+          canvasWidth: targetWidth,
+          canvasHeight: targetHeight,
+          logo: logoAsset,
+          placement: state.photocard.logoPlacement,
+          scale: state.photocard.logoScale,
+          offsetXPercent: state.photocard.logoOffsetX,
+          offsetYPercent: state.photocard.logoOffsetY,
+          shadow: state.photocard.shadow,
+        });
+      }
     }
   } else if (state.mode === "logo-only") {
-    // Render independent Biqolpo logo only (no decorative frame)
+    // Normal Logo on Photo workflow (independent logo with free dragging & shadow controls)
     const logoAsset = state.normalLogo.useWhite ? state.logos.white : state.logos.default;
     if (logoAsset && logoAsset.loaded && logoAsset.bitmap) {
       renderLogo({
@@ -72,9 +99,11 @@ export function renderBrandingLayer(
         canvasHeight: targetHeight,
         logo: logoAsset,
         placement: state.normalLogo.placement,
+        freePosition: state.normalLogo.freePosition,
         scale: state.normalLogo.logoScale,
         offsetXPercent: state.normalLogo.offsetX,
         offsetYPercent: state.normalLogo.offsetY,
+        shadow: state.normalLogo.shadow,
       });
     }
   }
@@ -248,10 +277,12 @@ export async function compileHighResolutionExport(
 
 /**
  * Generates formatted filename:
- * - photocard-YYYYMMDD-HHmmss.png for PhotoCard mode
+ * - delivery-update-YYYYMMDD-HHmmss.png for Delivery Update frame
+ * - customer-review-YYYYMMDD-HHmmss.png for Customer Review frame
+ * - photocard-YYYYMMDD-HHmmss.png for other photocard frames
  * - photo-logo-YYYYMMDD-HHmmss.png for Normal Logo mode
  */
-export function generateExportFilename(mode: AppMode = "photocard"): string {
+export function generateExportFilename(mode: AppMode = "photocard", state?: EditorState): string {
   const now = new Date();
   const pad = (n: number) => n.toString().padStart(2, "0");
   const yyyy = now.getFullYear();
@@ -261,7 +292,15 @@ export function generateExportFilename(mode: AppMode = "photocard"): string {
   const min = pad(now.getMinutes());
   const ss = pad(now.getSeconds());
 
-  const prefix = mode === "photocard" ? "photocard" : "photo-logo";
+  let prefix = "photocard";
+  if (mode === "logo-only") {
+    prefix = "photo-logo";
+  } else if (state?.photocard.frameStyle === "customer-review") {
+    prefix = "customer-review";
+  } else if (state?.photocard.frameStyle.startsWith("delivery-") || state?.photocard.frameStyle === "delivery-update") {
+    prefix = "delivery-update";
+  }
+
   return `${prefix}-${yyyy}${mm}${dd}-${hh}${min}${ss}.png`;
 }
 

@@ -1,8 +1,24 @@
 export type AppMode = "photocard" | "logo-only";
 
-export type FrameStyleId = "clean" | "double" | "corner-accent" | "premium" | "offset";
+export type FrameStyleId =
+  | "none"
+  | "delivery-update"
+  | "customer-review"
+  | "delivery-emerald"
+  | "delivery-white"
+  | "delivery-midnight"
+  | "delivery-double"
+  | "clean"
+  | "double"
+  | "corner-accent"
+  | "premium"
+  | "offset";
 
-export type LogoPlacement =
+export type BadgePosition =
+  | "top-middle"
+  | "bottom-middle"
+  | "left-middle"
+  | "right-middle"
   | "left-top"
   | "right-top"
   | "left-bottom"
@@ -10,29 +26,52 @@ export type LogoPlacement =
   | "center-top"
   | "center-bottom";
 
+export type LogoPlacement = BadgePosition;
+
 export type LogoSide = "left" | "right";
 
 export interface FrameStyleConfig {
   id: FrameStyleId;
   name: string;
   description: string;
+  category: "official" | "variations" | "minimal";
+  primaryColor?: string;
+}
+
+export interface LogoShadowConfig {
+  enabled: boolean;
+  color: string;
+  blur: number; // 0 to 40 px
+  offsetX: number; // -20 to 20 px
+  offsetY: number; // -20 to 20 px
+  opacity: number; // 0.0 to 1.0
+}
+
+export interface LogoFreePosition {
+  xPercent: number; // 0 to 100% of canvas width
+  yPercent: number; // 0 to 100% of canvas height
 }
 
 export interface PhotoCardSettings {
   frameStyle: FrameStyleId;
+  badgePosition: BadgePosition;
+  customerReviewSwap: boolean; // false: Logo on badgePosition & Review opposite; true: swapped
   logoPlacement: LogoPlacement;
-  logoScale: number; // proportional to photo width (e.g. 0.15 to 0.50)
-  logoOffsetX: number; // margin offset percentage of min(width, height) (e.g. 2% to 10%)
-  logoOffsetY: number; // margin offset percentage of min(width, height) (e.g. 2% to 10%)
-  useWhiteLogo: boolean; // default false (uses transparent biqolpo.png)
+  logoScale: number; // proportional to photo width (0.12 to 0.45)
+  logoOffsetX: number; // margin offset percentage of min(width, height)
+  logoOffsetY: number; // margin offset percentage of min(width, height)
+  useWhiteLogo: boolean;
+  shadow: LogoShadowConfig;
 }
 
 export interface NormalLogoSettings {
-  placement: LogoSide | LogoPlacement;
-  logoScale: number; // proportional to photo width (e.g. 0.15 to 0.50)
-  offsetX: number; // margin offset percentage of min(width, height)
-  offsetY: number; // margin offset percentage of min(width, height)
+  placement: LogoPlacement | LogoSide;
+  freePosition: LogoFreePosition | null; // null uses preset placement
+  logoScale: number;
+  offsetX: number;
+  offsetY: number;
   useWhite: boolean;
+  shadow: LogoShadowConfig;
 }
 
 export type CurveChannel = "master" | "red" | "green" | "blue";

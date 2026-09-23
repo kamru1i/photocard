@@ -1,4 +1,153 @@
-import type { FrameStyleId } from "../types/index.ts";
+import type { BadgePosition, FrameStyleId, LogoAsset } from "../types/index.ts";
+import { BIQOLPO_GREEN } from "../config/frame-styles.ts";
+
+export interface DynamicFrameOptions {
+  badgePosition?: BadgePosition;
+  customerReviewSwap?: boolean;
+  logoAsset?: LogoAsset | null;
+  useWhiteLogo?: boolean;
+}
+
+export interface BadgeBoxBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  type: "logo" | "review";
+}
+
+/**
+ * Calculates the exact bounds of badge box(es) on the canvas for rendering and hit testing.
+ */
+export function calculateBadgeBounds(
+  width: number,
+  height: number,
+  position: BadgePosition = "top-middle",
+  style: FrameStyleId = "delivery-update",
+  swap = false
+): BadgeBoxBounds[] {
+  if (style === "none") return [];
+
+  const minDim = Math.min(width, height);
+  const baseMargin = Math.round(minDim * 0.032);
+
+  // Proportional badge dimensions
+  const isReview = style === "customer-review";
+  const badgeW = Math.max(150, Math.round(minDim * (isReview ? 0.38 : 0.33)));
+  const badgeH = Math.max(38, Math.round(badgeW * (isReview ? 0.22 : 0.26)));
+
+  function getCoordsForPos(pos: BadgePosition): { x: number; y: number } {
+    const maxX = Math.max(2, width - badgeW - 2);
+    const maxY = Math.max(2, height - badgeH - 2);
+
+    switch (pos) {
+      case "top-middle":
+      case "center-top":
+        return {
+          x: Math.round((width - badgeW) / 2),
+          y: Math.max(2, Math.min(maxY, baseMargin - Math.round(badgeH * 0.45))),
+        };
+
+      case "bottom-middle":
+      case "center-bottom":
+        return {
+          x: Math.round((width - badgeW) / 2),
+          y: Math.max(2, Math.min(maxY, height - baseMargin - Math.round(badgeH * 0.55))),
+        };
+
+      case "left-middle":
+        return {
+          x: Math.max(2, Math.min(maxX, baseMargin + Math.round(minDim * 0.015))),
+          y: Math.round((height - badgeH) / 2),
+        };
+
+      case "right-middle":
+        return {
+          x: Math.max(2, Math.min(maxX, width - badgeW - baseMargin - Math.round(minDim * 0.015))),
+          y: Math.round((height - badgeH) / 2),
+        };
+
+      case "left-top":
+        return {
+          x: Math.max(2, Math.min(maxX, baseMargin + Math.round(minDim * 0.015))),
+          y: Math.max(2, Math.min(maxY, baseMargin + Math.round(minDim * 0.015))),
+        };
+
+      case "right-top":
+        return {
+          x: Math.max(2, Math.min(maxX, width - badgeW - baseMargin - Math.round(minDim * 0.015))),
+          y: Math.max(2, Math.min(maxY, baseMargin + Math.round(minDim * 0.015))),
+        };
+
+      case "left-bottom":
+        return {
+          x: Math.max(2, Math.min(maxX, baseMargin + Math.round(minDim * 0.015))),
+          y: Math.max(2, Math.min(maxY, height - badgeH - baseMargin - Math.round(minDim * 0.015))),
+        };
+
+      case "right-bottom":
+        return {
+          x: Math.max(2, Math.min(maxX, width - badgeW - baseMargin - Math.round(minDim * 0.015))),
+          y: Math.max(2, Math.min(maxY, height - badgeH - baseMargin - Math.round(minDim * 0.015))),
+        };
+
+      default:
+        return {
+          x: Math.round((width - badgeW) / 2),
+          y: Math.max(2, Math.min(maxY, baseMargin - Math.round(badgeH * 0.28))),
+        };
+    }
+  }
+
+  function getOppositePos(pos: BadgePosition): BadgePosition {
+    switch (pos) {
+      case "top-middle":
+      case "center-top":
+        return "bottom-middle";
+      case "bottom-middle":
+      case "center-bottom":
+        return "top-middle";
+      case "left-middle":
+        return "right-middle";
+      case "right-middle":
+        return "left-middle";
+      case "left-top":
+        return "right-bottom";
+      case "right-top":
+        return "left-bottom";
+      case "left-bottom":
+        return "right-top";
+      case "right-bottom":
+        return "left-top";
+      default:
+        return "bottom-middle";
+    }
+  }
+
+  if (style === "customer-review") {
+    const posA = position;
+    const posB = getOppositePos(position);
+
+    const coordsA = getCoordsForPos(posA);
+    const coordsB = getCoordsForPos(posB);
+
+    const logoCoords = swap ? coordsB : coordsA;
+    const reviewCoords = swap ? coordsA : coordsB;
+
+    return [
+      { x: logoCoords.x, y: logoCoords.y, width: badgeW, height: badgeH, type: "logo" },
+      { x: reviewCoords.x, y: reviewCoords.y, width: badgeW, height: badgeH, type: "review" },
+    ];
+  }
+
+  // Single badge frames (Delivery Update and variations)
+  if (style.startsWith("delivery-") || style === "delivery-update") {
+    const coords = getCoordsForPos(position);
+    return [{ x: coords.x, y: coords.y, width: badgeW, height: badgeH, type: "logo" }];
+  }
+
+  return [];
+}
 
 /**
  * Renders a resolution-independent, mathematically scalable dynamic decorative frame
@@ -8,32 +157,65 @@ export function renderDynamicFrame(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   width: number,
   height: number,
-  style: FrameStyleId
+  style: FrameStyleId,
+  options: DynamicFrameOptions = {}
 ): void {
+  if (style === "none") {
+    return;
+  }
+
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
   const minDim = Math.min(width, height);
-  const baseMargin = Math.round(minDim * 0.04); // 4% inset
-  const strokeThick = Math.max(2, Math.round(minDim * 0.0035));
-  const strokeThin = Math.max(1, Math.round(minDim * 0.0016));
+  const baseMargin = Math.round(minDim * 0.024);
+  const strokeThick = Math.max(3, Math.round(minDim * 0.0055));
+  const strokeThin = Math.max(1, Math.round(minDim * 0.002));
 
   switch (style) {
+    case "delivery-update":
+      renderDeliveryFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, minDim);
+      break;
+
+    case "customer-review":
+      renderCustomerReviewFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, minDim);
+      break;
+
+    case "delivery-emerald":
+      renderDeliveryFrame(ctx, width, height, "#059669", options, baseMargin, strokeThick, minDim);
+      break;
+
+    case "delivery-white":
+      renderDeliveryFrame(ctx, width, height, "#FFFFFF", options, baseMargin, strokeThick, minDim);
+      break;
+
+    case "delivery-midnight":
+      renderDeliveryFrame(ctx, width, height, "#1E293B", options, baseMargin, strokeThick, minDim);
+      break;
+
+    case "delivery-double":
+      renderDeliveryDoubleFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, strokeThin, minDim);
+      break;
+
     case "clean":
-      renderCleanBorder(ctx, width, height, baseMargin, strokeThick, minDim);
+      renderCleanBorder(ctx, width, height, Math.round(minDim * 0.04), strokeThick, minDim);
       break;
+
     case "double":
-      renderDoubleBorder(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
+      renderDoubleBorder(ctx, width, height, Math.round(minDim * 0.04), strokeThick, strokeThin, minDim);
       break;
+
     case "corner-accent":
-      renderCornerAccent(ctx, width, height, baseMargin, strokeThick, minDim);
+      renderCornerAccent(ctx, width, height, Math.round(minDim * 0.04), strokeThick, minDim);
       break;
+
     case "premium":
-      renderPremiumFrame(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
+      renderPremiumFrame(ctx, width, height, Math.round(minDim * 0.04), strokeThick, strokeThin, minDim);
       break;
+
     case "offset":
-      renderMinimalOffset(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
+      renderMinimalOffset(ctx, width, height, Math.round(minDim * 0.04), strokeThick, strokeThin, minDim);
       break;
   }
 
@@ -41,8 +223,314 @@ export function renderDynamicFrame(
 }
 
 /**
- * Design 1: Clean Border
- * Minimal single border with balanced thickness, subtle outer shadow, and corner dot accents.
+ * Helper to draw a rounded rectangle path compatible across all browsers.
+ */
+function drawRoundRectPath(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(x, y, w, h, radius);
+  } else {
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  }
+}
+
+/**
+ * Official Delivery Update Frame:
+ * Smooth perimeter border with an integrated white capsule badge box containing the Biqolpo logo.
+ */
+function renderDeliveryFrame(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  width: number,
+  height: number,
+  color: string,
+  options: DynamicFrameOptions,
+  margin: number,
+  stroke: number,
+  minDim: number
+): void {
+  const x = margin;
+  const y = margin;
+  const w = width - margin * 2;
+  const h = height - margin * 2;
+  const cornerRadius = Math.round(minDim * 0.024);
+
+  // Subtle outer shadow on frame line
+  ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+  ctx.shadowBlur = Math.max(3, Math.round(minDim * 0.005));
+
+  // 1. Draw outer rounded perimeter line
+  ctx.strokeStyle = color;
+  ctx.lineWidth = stroke;
+  drawRoundRectPath(ctx, x, y, w, h, cornerRadius);
+  ctx.stroke();
+
+  // Reset shadow for crisp badge box
+  ctx.shadowColor = "transparent";
+
+  // 2. Render integrated badge box
+  const badgePosition = options.badgePosition || "top-middle";
+  const badges = calculateBadgeBounds(width, height, badgePosition, "delivery-update");
+
+  if (badges.length > 0) {
+    const b = badges[0];
+    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke, options.logoAsset, options.useWhiteLogo);
+  }
+}
+
+/**
+ * Official Customer Review Frame:
+ * Smooth perimeter border with TWO integrated white capsule badge boxes (Logo + Vector Customer Review).
+ */
+function renderCustomerReviewFrame(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  width: number,
+  height: number,
+  color: string,
+  options: DynamicFrameOptions,
+  margin: number,
+  stroke: number,
+  minDim: number
+): void {
+  const x = margin;
+  const y = margin;
+  const w = width - margin * 2;
+  const h = height - margin * 2;
+  const cornerRadius = Math.round(minDim * 0.024);
+
+  // Outer shadow on frame line
+  ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+  ctx.shadowBlur = Math.max(3, Math.round(minDim * 0.005));
+
+  // 1. Draw outer rounded perimeter line
+  ctx.strokeStyle = color;
+  ctx.lineWidth = stroke;
+  drawRoundRectPath(ctx, x, y, w, h, cornerRadius);
+  ctx.stroke();
+
+  // Reset shadow
+  ctx.shadowColor = "transparent";
+
+  // 2. Render both integrated badge boxes
+  const badgePosition = options.badgePosition || "top-middle";
+  const badges = calculateBadgeBounds(width, height, badgePosition, "customer-review", options.customerReviewSwap);
+
+  badges.forEach((b) => {
+    if (b.type === "logo") {
+      renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke, options.logoAsset, options.useWhiteLogo);
+    } else if (b.type === "review") {
+      renderCustomerReviewBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke);
+    }
+  });
+}
+
+/**
+ * Delivery Update Double Line Frame:
+ * Double perimeter border in brand green with badge box.
+ */
+function renderDeliveryDoubleFrame(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  width: number,
+  height: number,
+  color: string,
+  options: DynamicFrameOptions,
+  margin: number,
+  strokeThick: number,
+  strokeThin: number,
+  minDim: number
+): void {
+  const gap = Math.round(minDim * 0.012);
+  const cornerRadius = Math.round(minDim * 0.024);
+
+  // Outer Line
+  ctx.strokeStyle = color;
+  ctx.lineWidth = strokeThick;
+  drawRoundRectPath(ctx, margin, margin, width - margin * 2, height - margin * 2, cornerRadius);
+  ctx.stroke();
+
+  // Inner Line
+  const im = margin + gap;
+  ctx.lineWidth = strokeThin;
+  ctx.strokeStyle = color;
+  drawRoundRectPath(ctx, im, im, width - im * 2, height - im * 2, Math.max(2, cornerRadius - gap));
+  ctx.stroke();
+
+  // Badge box
+  const badgePosition = options.badgePosition || "top-middle";
+  const badges = calculateBadgeBounds(width, height, badgePosition, "delivery-update");
+  if (badges.length > 0) {
+    const b = badges[0];
+    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, options.logoAsset, options.useWhiteLogo);
+  }
+}
+
+/**
+ * Renders the integrated White Capsule Badge Box containing the Biqolpo logo.
+ */
+function renderLogoBadgeBox(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  borderColor: string,
+  stroke: number,
+  logoAsset?: LogoAsset | null,
+  useWhite = false
+): void {
+  ctx.save();
+
+  // Subtle capsule shadow
+  ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+  ctx.shadowBlur = Math.max(3, Math.round(h * 0.12));
+  ctx.shadowOffsetY = Math.max(1, Math.round(h * 0.04));
+
+  // Fill White Capsule & Stroke Border
+  const pillRadius = Math.round(h / 2);
+  drawRoundRectPath(ctx, x, y, w, h, pillRadius);
+  ctx.fillStyle = useWhite ? "#111827" : "#FFFFFF";
+  ctx.fill();
+
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = stroke;
+  ctx.stroke();
+
+  // Draw Biqolpo Logo inside capsule
+  if (logoAsset && logoAsset.loaded && logoAsset.bitmap) {
+    const padX = Math.round(w * 0.12);
+    const padY = Math.round(h * 0.16);
+    const targetW = w - padX * 2;
+    const targetH = h - padY * 2;
+
+    const intrinsicW = logoAsset.width || 5948;
+    const intrinsicH = logoAsset.height || 1720;
+    const aspect = intrinsicW / intrinsicH;
+
+    let lw = targetW;
+    let lh = lw / aspect;
+    if (lh > targetH) {
+      lh = targetH;
+      lw = lh * aspect;
+    }
+
+    const lx = x + Math.round((w - lw) / 2);
+    const ly = y + Math.round((h - lh) / 2);
+
+    ctx.drawImage(logoAsset.bitmap, lx, ly, lw, lh);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders the vector "Customer Review" capsule badge box with typography and sunburst rays.
+ */
+function renderCustomerReviewBadgeBox(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  borderColor: string,
+  stroke: number
+): void {
+  ctx.save();
+
+  // Subtle capsule shadow
+  ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+  ctx.shadowBlur = Math.max(3, Math.round(h * 0.12));
+  ctx.shadowOffsetY = Math.max(1, Math.round(h * 0.04));
+
+  // Fill White Capsule & Stroke Border
+  const pillRadius = Math.round(h / 2);
+  drawRoundRectPath(ctx, x, y, w, h, pillRadius);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fill();
+
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = stroke;
+  ctx.stroke();
+
+  // Text "Customer Review"
+  const maxContentW = w - pillRadius * 1.6;
+  let fontSize = Math.max(11, Math.round(h * 0.40));
+  ctx.font = `800 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+  let textMetrics = ctx.measureText("Customer Review");
+  while (textMetrics.width > maxContentW * 0.62 && fontSize > 9) {
+    fontSize -= 1;
+    ctx.font = `800 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    textMetrics = ctx.measureText("Customer Review");
+  }
+
+  ctx.fillStyle = borderColor;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  const centerX = x + Math.round(w / 2);
+  const centerY = y + Math.round(h / 2);
+  ctx.fillText("Customer Review", centerX, centerY + 1);
+
+  // Radiant accent rays on left & right
+  const halfTextW = textMetrics.width / 2;
+  const rayGap = Math.max(6, Math.round(h * 0.14));
+  const rayLen = Math.max(5, Math.round(h * 0.16));
+  const rayStroke = Math.max(1.8, Math.round(stroke * 0.9));
+
+  ctx.lineWidth = rayStroke;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = borderColor;
+
+  // Left rays \ - /
+  const leftX = centerX - halfTextW - rayGap;
+  ctx.beginPath();
+  // Horizontal middle ray
+  ctx.moveTo(leftX, centerY);
+  ctx.lineTo(leftX - rayLen, centerY);
+  // Top angled ray \
+  ctx.moveTo(leftX + Math.round(rayLen * 0.2), centerY - Math.round(rayLen * 0.4));
+  ctx.lineTo(leftX - Math.round(rayLen * 0.7), centerY - Math.round(rayLen * 0.8));
+  // Bottom angled ray /
+  ctx.moveTo(leftX + Math.round(rayLen * 0.2), centerY + Math.round(rayLen * 0.4));
+  ctx.lineTo(leftX - Math.round(rayLen * 0.7), centerY + Math.round(rayLen * 0.8));
+  ctx.stroke();
+
+  // Right rays / - \
+  const rightX = centerX + halfTextW + rayGap;
+  ctx.beginPath();
+  // Horizontal middle ray
+  ctx.moveTo(rightX, centerY);
+  ctx.lineTo(rightX + rayLen, centerY);
+  // Top angled ray /
+  ctx.moveTo(rightX - Math.round(rayLen * 0.2), centerY - Math.round(rayLen * 0.4));
+  ctx.lineTo(rightX + Math.round(rayLen * 0.7), centerY - Math.round(rayLen * 0.8));
+  // Bottom angled ray \
+  ctx.moveTo(rightX - Math.round(rayLen * 0.2), centerY + Math.round(rayLen * 0.4));
+  ctx.lineTo(rightX + Math.round(rayLen * 0.7), centerY + Math.round(rayLen * 0.8));
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Design: Clean Border
  */
 function renderCleanBorder(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -58,22 +546,14 @@ function renderCleanBorder(
   const h = height - margin * 2;
   const radius = Math.round(minDim * 0.015);
 
-  // Outer subtle dark drop shadow on the frame line for high contrast over light & dark photos
   ctx.shadowColor = "rgba(0, 0, 0, 0.4)";
   ctx.shadowBlur = Math.max(3, Math.round(minDim * 0.006));
 
-  // Main rounded rectangle border
   ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
   ctx.lineWidth = stroke;
-  ctx.beginPath();
-  if (typeof ctx.roundRect === "function") {
-    ctx.roundRect(x, y, w, h, radius);
-  } else {
-    ctx.rect(x, y, w, h);
-  }
+  drawRoundRectPath(ctx, x, y, w, h, radius);
   ctx.stroke();
 
-  // Corner subtle diamond accents
   ctx.shadowColor = "transparent";
   const dotSize = Math.max(2.5, minDim * 0.004);
   ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
@@ -93,8 +573,7 @@ function renderCleanBorder(
 }
 
 /**
- * Design 2: Double Border
- * Outer thin line with inner delicate hairline and clean proportional spacing.
+ * Design: Double Border
  */
 function renderDoubleBorder(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -105,9 +584,7 @@ function renderDoubleBorder(
   strokeThin: number,
   minDim: number
 ): void {
-  const gap = Math.round(minDim * 0.016); // spacing between lines
-
-  // Outer Line
+  const gap = Math.round(minDim * 0.016);
   const x1 = margin;
   const y1 = margin;
   const w1 = width - margin * 2;
@@ -120,7 +597,6 @@ function renderDoubleBorder(
   ctx.lineWidth = strokeThick;
   ctx.strokeRect(x1, y1, w1, h1);
 
-  // Inner Line
   const x2 = x1 + gap;
   const y2 = y1 + gap;
   const w2 = w1 - gap * 2;
@@ -132,8 +608,7 @@ function renderDoubleBorder(
 }
 
 /**
- * Design 3: Corner Accent
- * Minimal perimeter border with bold geometric L-bracket corner marks.
+ * Design: Corner Accent
  */
 function renderCornerAccent(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -153,43 +628,35 @@ function renderCornerAccent(
   ctx.shadowColor = "rgba(0, 0, 0, 0.4)";
   ctx.shadowBlur = Math.max(3, Math.round(minDim * 0.005));
 
-  // Light base perimeter line
   ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
   ctx.lineWidth = Math.max(1, Math.round(stroke * 0.75));
   ctx.strokeRect(x, y, w, h);
 
-  // Bold L-bracket corners
   ctx.strokeStyle = "rgba(255, 255, 255, 0.95)";
   ctx.lineWidth = accentThick;
   ctx.lineCap = "square";
 
   ctx.beginPath();
-  // Top-Left
   ctx.moveTo(x, y + armLength);
   ctx.lineTo(x, y);
   ctx.lineTo(x + armLength, y);
 
-  // Top-Right
   ctx.moveTo(x + w - armLength, y);
   ctx.lineTo(x + w, y);
   ctx.lineTo(x + w, y + armLength);
 
-  // Bottom-Left
   ctx.moveTo(x, y + h - armLength);
   ctx.lineTo(x, y + h);
   ctx.lineTo(x + armLength, y + h);
 
-  // Bottom-Right
   ctx.moveTo(x + w - armLength, y + h);
   ctx.lineTo(x + w, y + h);
   ctx.lineTo(x + w, y + h - armLength);
-
   ctx.stroke();
 }
 
 /**
- * Design 4: Premium Frame
- * Layered luxury card treatment with nested notched borders and refined corner brackets.
+ * Design: Premium Frame
  */
 function renderPremiumFrame(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -209,41 +676,29 @@ function renderPremiumFrame(
   ctx.shadowColor = "rgba(0, 0, 0, 0.4)";
   ctx.shadowBlur = Math.max(3, Math.round(minDim * 0.006));
 
-  // Outer border with notched corners
   ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
   ctx.lineWidth = strokeThick;
 
   ctx.beginPath();
-  // Top edge
   ctx.moveTo(x + notch, y);
   ctx.lineTo(x + w - notch, y);
   ctx.lineTo(x + w, y + notch);
-  // Right edge
   ctx.lineTo(x + w, y + h - notch);
   ctx.lineTo(x + w - notch, y + h);
-  // Bottom edge
   ctx.lineTo(x + notch, y + h);
   ctx.lineTo(x, y + h - notch);
-  // Left edge
   ctx.lineTo(x, y + notch);
   ctx.closePath();
   ctx.stroke();
 
-  // Nested delicate inner line
   const innerMargin = margin + Math.round(minDim * 0.014);
-  const ix = innerMargin;
-  const iy = innerMargin;
-  const iw = width - innerMargin * 2;
-  const ih = height - innerMargin * 2;
-
   ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
   ctx.lineWidth = strokeThin;
-  ctx.strokeRect(ix, iy, iw, ih);
+  ctx.strokeRect(innerMargin, innerMargin, width - innerMargin * 2, height - innerMargin * 2);
 }
 
 /**
- * Design 5: Minimal Offset
- * Modern editorial offset frame with asymmetric floating border lines.
+ * Design: Minimal Offset
  */
 function renderMinimalOffset(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -263,16 +718,13 @@ function renderMinimalOffset(
   ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
   ctx.shadowBlur = Math.max(3, Math.round(minDim * 0.005));
 
-  // Base frame
   ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
   ctx.lineWidth = strokeThick;
   ctx.strokeRect(x, y, w, h);
 
-  // Offset shadow-line (asymmetric bottom-right offset)
   ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
   ctx.lineWidth = strokeThin;
   ctx.beginPath();
-  // Top-right corner extension
   ctx.moveTo(x + w, y + offset);
   ctx.lineTo(x + w + offset, y + offset);
   ctx.lineTo(x + w + offset, y + h + offset);

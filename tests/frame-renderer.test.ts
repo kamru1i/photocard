@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { renderDynamicFrame } from "../src/core/dynamic-frame-renderer.ts";
+import {
+  calculateBadgeBounds,
+  renderDynamicFrame,
+} from "../src/core/dynamic-frame-renderer.ts";
 import { FRAME_STYLES } from "../src/config/frame-styles.ts";
-import type { FrameStyleId } from "../src/types/index.ts";
+import type { BadgePosition, FrameStyleId, LogoAsset } from "../src/types/index.ts";
 
 // Mock Canvas 2D context for headless unit testing
 function createMockContext() {
@@ -26,6 +29,10 @@ function createMockContext() {
     lineTo: (x: number, y: number) => calls.push(`lineTo(${x},${y})`),
     arc: (x: number, y: number, r: number, sa: number, ea: number) =>
       calls.push(`arc(${x},${y},${r},${sa},${ea})`),
+    measureText: (text: string) => ({ width: text.length * 10 }),
+    fillText: (text: string, x: number, y: number) =>
+      calls.push(`fillText(${text},${x},${y})`),
+    drawImage: () => calls.push("drawImage"),
     imageSmoothingEnabled: false,
     imageSmoothingQuality: "low",
     strokeStyle: "",
@@ -36,37 +43,142 @@ function createMockContext() {
     shadowBlur: 0,
     shadowOffsetX: 0,
     shadowOffsetY: 0,
+    font: "",
+    textAlign: "left",
+    textBaseline: "alphabetic",
   } as unknown as CanvasRenderingContext2D;
 }
 
 describe("Dynamic Frame Renderer", () => {
-  const styles: FrameStyleId[] = ["clean", "double", "corner-accent", "premium", "offset"];
+  const allStyleIds: FrameStyleId[] = [
+    "none",
+    "delivery-update",
+    "customer-review",
+    "delivery-emerald",
+    "delivery-white",
+    "delivery-midnight",
+    "delivery-double",
+    "clean",
+    "double",
+    "corner-accent",
+    "premium",
+    "offset",
+  ];
 
-  it("should have all 5 required frame styles defined in FRAME_STYLES", () => {
-    const ids = FRAME_STYLES.map((s) => s.id);
-    expect(ids).toEqual(["clean", "double", "corner-accent", "premium", "offset"]);
+  const dummyLogo: LogoAsset = {
+    id: "biqolpo",
+    name: "Biqolpo",
+    width: 600,
+    height: 180,
+    bitmap: {} as ImageBitmap,
+    loaded: true,
+  };
+
+  it("should have all official and variation frame styles registered", () => {
+    const registeredIds = FRAME_STYLES.map((s) => s.id);
+    allStyleIds.forEach((id) => {
+      expect(registeredIds).toContain(id);
+    });
   });
 
-  styles.forEach((style) => {
+  allStyleIds.forEach((style) => {
     it(`should render "${style}" frame on square aspect ratio (2000x2000)`, () => {
       const ctx = createMockContext();
-      expect(() => renderDynamicFrame(ctx, 2000, 2000, style)).not.toThrow();
-      expect(ctx.save).toBeDefined();
+      expect(() =>
+        renderDynamicFrame(ctx, 2000, 2000, style, {
+          badgePosition: "top-middle",
+          logoAsset: dummyLogo,
+        })
+      ).not.toThrow();
     });
 
     it(`should render "${style}" frame on 4:3 landscape (4032x3024)`, () => {
       const ctx = createMockContext();
-      expect(() => renderDynamicFrame(ctx, 4032, 3024, style)).not.toThrow();
+      expect(() =>
+        renderDynamicFrame(ctx, 4032, 3024, style, {
+          badgePosition: "bottom-middle",
+          logoAsset: dummyLogo,
+        })
+      ).not.toThrow();
     });
 
     it(`should render "${style}" frame on 9:16 portrait (1080x1920)`, () => {
       const ctx = createMockContext();
-      expect(() => renderDynamicFrame(ctx, 1080, 1920, style)).not.toThrow();
+      expect(() =>
+        renderDynamicFrame(ctx, 1080, 1920, style, {
+          badgePosition: "left-middle",
+          logoAsset: dummyLogo,
+        })
+      ).not.toThrow();
     });
 
     it(`should render "${style}" frame on extreme panoramic (3840x1080)`, () => {
       const ctx = createMockContext();
-      expect(() => renderDynamicFrame(ctx, 3840, 1080, style)).not.toThrow();
+      expect(() =>
+        renderDynamicFrame(ctx, 3840, 1080, style, {
+          badgePosition: "right-middle",
+          logoAsset: dummyLogo,
+        })
+      ).not.toThrow();
+    });
+  });
+
+  describe("Official Delivery Update Frame", () => {
+    const badgePositions: BadgePosition[] = [
+      "top-middle",
+      "bottom-middle",
+      "left-middle",
+      "right-middle",
+      "left-top",
+      "right-top",
+      "left-bottom",
+      "right-bottom",
+    ];
+
+    badgePositions.forEach((pos) => {
+      it(`should calculate valid badge bounds for position "${pos}"`, () => {
+        const bounds = calculateBadgeBounds(2400, 1800, pos, "delivery-update");
+        expect(bounds.length).toBe(1);
+        const b = bounds[0];
+        expect(b.width).toBeGreaterThan(50);
+        expect(b.height).toBeGreaterThan(20);
+        expect(b.x).toBeGreaterThanOrEqual(0);
+        expect(b.y).toBeGreaterThanOrEqual(0);
+        expect(b.x + b.width).toBeLessThanOrEqual(2400);
+        expect(b.y + b.height).toBeLessThanOrEqual(1800);
+      });
+    });
+  });
+
+  describe("Official Customer Review Frame", () => {
+    it("should calculate 2 badge bounds (logo + review text)", () => {
+      const bounds = calculateBadgeBounds(2000, 2000, "top-middle", "customer-review", false);
+      expect(bounds.length).toBe(2);
+      expect(bounds[0].type).toBe("logo");
+      expect(bounds[1].type).toBe("review");
+    });
+
+    it("should swap positions when swap is enabled", () => {
+      const normalBounds = calculateBadgeBounds(2000, 2000, "top-middle", "customer-review", false);
+      const swappedBounds = calculateBadgeBounds(2000, 2000, "top-middle", "customer-review", true);
+
+      // In top-middle, normal logo is at top (y near 0), review is at bottom
+      expect(normalBounds[0].y).toBeLessThan(normalBounds[1].y);
+      // When swapped, logo is at bottom and review is at top
+      expect(swappedBounds[0].y).toBeGreaterThan(swappedBounds[1].y);
+    });
+
+    it("should render Customer Review frame with text and sunburst rays without error", () => {
+      const ctx = createMockContext();
+      expect(() =>
+        renderDynamicFrame(ctx, 3000, 2000, "customer-review", {
+          badgePosition: "top-middle",
+          logoAsset: dummyLogo,
+          customerReviewSwap: false,
+        })
+      ).not.toThrow();
+      expect((ctx as any).calls).toContain("beginPath");
+      expect((ctx as any).calls).toContain("fill");
     });
   });
 });

@@ -1,4 +1,4 @@
-import type { FrameStyleId, LogoPlacement, PhotoCardSettings } from "../types/index.ts";
+import type { BadgePosition, FrameStyleId, PhotoCardSettings } from "../types/index.ts";
 import { DEFAULT_PHOTOCARD_SETTINGS, FRAME_STYLES } from "../config/frame-styles.ts";
 
 export interface PhotoCardControlsOptions {
@@ -17,6 +17,11 @@ export class PhotoCardControls {
   private marginInput!: HTMLInputElement;
   private marginValEl!: HTMLElement;
   private whiteCheckbox!: HTMLInputElement;
+  private shadowCheckbox!: HTMLInputElement;
+  private shadowBlurInput!: HTMLInputElement;
+  private shadowBlurValEl!: HTMLElement;
+  private shadowOpacityInput!: HTMLInputElement;
+  private shadowOpacityValEl!: HTMLElement;
 
   constructor(options: PhotoCardControlsOptions) {
     this.container = options.containerElement;
@@ -28,45 +33,93 @@ export class PhotoCardControls {
   }
 
   private render(): void {
+    const isCustomerReview = this.settings.frameStyle === "customer-review";
+    const isDeliveryFamily =
+      this.settings.frameStyle.startsWith("delivery-") ||
+      this.settings.frameStyle === "delivery-update" ||
+      isCustomerReview;
+
     this.container.innerHTML = `
       <div class="control-section photocard-section" id="photocard-controls-panel">
         <div class="section-title">
-          <span>PhotoCard Frame &amp; Branding</span>
-          <button type="button" class="btn-text-sm" id="btn-reset-photocard" title="Reset Frame Style">Reset</button>
+          <span>PhotoCard Frame &amp; Badges</span>
+          <button type="button" class="btn-text-sm" id="btn-reset-photocard" title="Reset to None">Reset</button>
         </div>
 
         <!-- Frame Design Selector -->
         <div class="control-group">
-          <label class="control-name">Dynamic Frame Design</label>
+          <label class="control-name">Frame Template</label>
           <div class="frame-style-grid" role="radiogroup" aria-label="Frame Styles">
-            ${FRAME_STYLES.map(
-              (style) => `
-              <button 
-                type="button" 
-                role="radio" 
-                aria-checked="${this.settings.frameStyle === style.id ? "true" : "false"}"
-                class="frame-style-card ${this.settings.frameStyle === style.id ? "active" : ""}" 
-                data-frame="${style.id}"
-                id="frame-card-${style.id}"
-              >
-                <div class="frame-card-header">
-                  <span class="frame-card-radio"></span>
-                  <span class="frame-card-title">${style.name}</span>
-                </div>
-                <p class="frame-card-desc">${style.description}</p>
-              </button>
-            `
-            ).join("")}
+            ${FRAME_STYLES.map((style) => {
+              const isActive = this.settings.frameStyle === style.id;
+              const isMain = style.id === "delivery-update" || style.id === "customer-review";
+              return `
+                <button 
+                  type="button" 
+                  role="radio" 
+                  aria-checked="${isActive ? "true" : "false"}"
+                  class="frame-style-card ${isActive ? "active" : ""} ${isMain ? "main-official" : ""}" 
+                  data-frame="${style.id}"
+                  id="frame-card-${style.id}"
+                >
+                  <div class="frame-card-header">
+                    <span class="frame-card-radio"></span>
+                    <span class="frame-card-title">${style.name}</span>
+                    ${isMain ? `<span class="badge-official">Official</span>` : ""}
+                  </div>
+                  <p class="frame-card-desc">${style.description}</p>
+                </button>
+              `;
+            }).join("")}
           </div>
         </div>
 
-        <!-- Logo Placement Grid -->
-        <div class="control-group">
-          <label class="control-name">Biqolpo Logo Placement</label>
-          <div class="placement-grid" role="group" aria-label="Logo Position">
+        <!-- Badge Box Placement (Visible for Delivery & Customer Review frames) -->
+        <div class="control-group ${isDeliveryFamily ? "" : "hidden"}" id="badge-placement-group">
+          <div class="control-header">
+            <label class="control-name">Badge Box Placement</label>
+            <span class="control-hint">Drag on photo or click</span>
+          </div>
+          <div class="badge-placement-grid" role="group" aria-label="Badge Placement">
             <button 
               type="button" 
-              class="pos-btn ${this.settings.logoPlacement === "left-top" ? "active" : ""}" 
+              class="pos-btn badge-pos-btn ${this.settings.badgePosition === "top-middle" ? "active" : ""}" 
+              data-pos="top-middle"
+              id="pos-top-middle"
+            >
+              ⬆️ Top Middle
+            </button>
+            <button 
+              type="button" 
+              class="pos-btn badge-pos-btn ${this.settings.badgePosition === "bottom-middle" ? "active" : ""}" 
+              data-pos="bottom-middle"
+              id="pos-bottom-middle"
+            >
+              ⬇️ Bottom Middle
+            </button>
+            <button 
+              type="button" 
+              class="pos-btn badge-pos-btn ${this.settings.badgePosition === "left-middle" ? "active" : ""}" 
+              data-pos="left-middle"
+              id="pos-left-middle"
+            >
+              ⬅️ Left Center
+            </button>
+            <button 
+              type="button" 
+              class="pos-btn badge-pos-btn ${this.settings.badgePosition === "right-middle" ? "active" : ""}" 
+              data-pos="right-middle"
+              id="pos-right-middle"
+            >
+              ➡️ Right Center
+            </button>
+          </div>
+
+          <!-- Secondary Corner Positions -->
+          <div class="placement-grid secondary-corners" role="group" aria-label="Corner Placements">
+            <button 
+              type="button" 
+              class="pos-btn ${this.settings.badgePosition === "left-top" ? "active" : ""}" 
               data-pos="left-top"
               id="pos-left-top"
             >
@@ -74,15 +127,7 @@ export class PhotoCardControls {
             </button>
             <button 
               type="button" 
-              class="pos-btn ${this.settings.logoPlacement === "center-top" ? "active" : ""}" 
-              data-pos="center-top"
-              id="pos-center-top"
-            >
-              Top Center
-            </button>
-            <button 
-              type="button" 
-              class="pos-btn ${this.settings.logoPlacement === "right-top" ? "active" : ""}" 
+              class="pos-btn ${this.settings.badgePosition === "right-top" ? "active" : ""}" 
               data-pos="right-top"
               id="pos-right-top"
             >
@@ -90,7 +135,7 @@ export class PhotoCardControls {
             </button>
             <button 
               type="button" 
-              class="pos-btn ${this.settings.logoPlacement === "left-bottom" ? "active" : ""}" 
+              class="pos-btn ${this.settings.badgePosition === "left-bottom" ? "active" : ""}" 
               data-pos="left-bottom"
               id="pos-left-bottom"
             >
@@ -98,66 +143,104 @@ export class PhotoCardControls {
             </button>
             <button 
               type="button" 
-              class="pos-btn ${this.settings.logoPlacement === "center-bottom" ? "active" : ""}" 
-              data-pos="center-bottom"
-              id="pos-center-bottom"
-            >
-              Bottom Center
-            </button>
-            <button 
-              type="button" 
-              class="pos-btn ${this.settings.logoPlacement === "right-bottom" ? "active" : ""}" 
+              class="pos-btn ${this.settings.badgePosition === "right-bottom" ? "active" : ""}" 
               data-pos="right-bottom"
               id="pos-right-bottom"
             >
               Bottom Right
             </button>
           </div>
+
+          <!-- Customer Review Position Swap -->
+          <div class="swap-action-container ${isCustomerReview ? "" : "hidden"}" id="swap-action-container">
+            <button type="button" class="btn-secondary w-full" id="btn-swap-badges">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M7 16V4M7 4L3 8M7 4L11 8M17 8v12M17 20l4-4M17 20l-4-4"/>
+              </svg>
+              <span>Swap Logo &amp; Review Badges</span>
+            </button>
+          </div>
         </div>
 
-        <!-- Logo Size Slider -->
+        <!-- Logo Sizing & Margins (for minimal frames or custom scale) -->
         <div class="control-group">
           <div class="control-header">
-            <label for="slider-pc-logo-size" class="control-name">Logo Size</label>
+            <label for="slider-pc-logo-size" class="control-name">Logo / Badge Scale</label>
             <span class="control-val" id="val-pc-logo-size">${Math.round(this.settings.logoScale * 100)}%</span>
           </div>
           <input 
             type="range" 
             id="slider-pc-logo-size" 
-            min="12" 
+            min="14" 
             max="45" 
             step="1" 
             value="${Math.round(this.settings.logoScale * 100)}" 
             class="range-slider"
-            aria-label="Logo Proportional Size"
+            aria-label="Logo Scale"
           />
-          <div class="slider-ticks">
-            <span>12%</span>
-            <span>26% (Default)</span>
-            <span>45%</span>
-          </div>
         </div>
 
-        <!-- Margin Offset Slider -->
+        <!-- Frame Margin Slider -->
         <div class="control-group">
           <div class="control-header">
-            <label for="slider-pc-margin" class="control-name">Frame Margin</label>
+            <label for="slider-pc-margin" class="control-name">Frame Margin Offset</label>
             <span class="control-val" id="val-pc-margin">${this.settings.logoOffsetX}%</span>
           </div>
           <input 
             type="range" 
             id="slider-pc-margin" 
-            min="1.5" 
+            min="1.0" 
             max="8.0" 
             step="0.5" 
             value="${this.settings.logoOffsetX}" 
             class="range-slider"
             aria-label="Frame Margin Offset"
           />
-          <div class="slider-ticks">
-            <span>1.5%</span>
-            <span>3.5% (Default)</span>
-            <span>8%</span>
+        </div>
+
+        <!-- Drop Shadow Controls -->
+        <div class="control-section sub-section">
+          <div class="control-group checkbox-group">
+            <label class="checkbox-label" for="chk-pc-shadow">
+              <input type="checkbox" id="chk-pc-shadow" ${this.settings.shadow.enabled ? "checked" : ""} />
+              <span>Add Shadow for Better Visibility</span>
+            </label>
+          </div>
+
+          <div class="shadow-controls-body ${this.settings.shadow.enabled ? "" : "hidden"}" id="pc-shadow-body">
+            <!-- Shadow Blur -->
+            <div class="control-group">
+              <div class="control-header">
+                <label for="slider-pc-shadow-blur" class="control-name">Shadow Blur</label>
+                <span class="control-val" id="val-pc-shadow-blur">${this.settings.shadow.blur}px</span>
+              </div>
+              <input 
+                type="range" 
+                id="slider-pc-shadow-blur" 
+                min="0" 
+                max="40" 
+                step="1" 
+                value="${this.settings.shadow.blur}" 
+                class="range-slider"
+              />
+            </div>
+
+            <!-- Shadow Opacity -->
+            <div class="control-group">
+              <div class="control-header">
+                <label for="slider-pc-shadow-opacity" class="control-name">Shadow Intensity</label>
+                <span class="control-val" id="val-pc-shadow-opacity">${Math.round(this.settings.shadow.opacity * 100)}%</span>
+              </div>
+              <input 
+                type="range" 
+                id="slider-pc-shadow-opacity" 
+                min="10" 
+                max="100" 
+                step="5" 
+                value="${Math.round(this.settings.shadow.opacity * 100)}" 
+                class="range-slider"
+              />
+            </div>
           </div>
         </div>
 
@@ -165,7 +248,7 @@ export class PhotoCardControls {
         <div class="control-group checkbox-group">
           <label class="checkbox-label" for="chk-pc-logo-white">
             <input type="checkbox" id="chk-pc-logo-white" ${this.settings.useWhiteLogo ? "checked" : ""} />
-            <span>Use White Logo (for dark or colored photos)</span>
+            <span>Use White Logo (for dark background)</span>
           </label>
         </div>
       </div>
@@ -176,6 +259,11 @@ export class PhotoCardControls {
     this.marginInput = this.container.querySelector("#slider-pc-margin") as HTMLInputElement;
     this.marginValEl = this.container.querySelector("#val-pc-margin") as HTMLElement;
     this.whiteCheckbox = this.container.querySelector("#chk-pc-logo-white") as HTMLInputElement;
+    this.shadowCheckbox = this.container.querySelector("#chk-pc-shadow") as HTMLInputElement;
+    this.shadowBlurInput = this.container.querySelector("#slider-pc-shadow-blur") as HTMLInputElement;
+    this.shadowBlurValEl = this.container.querySelector("#val-pc-shadow-blur") as HTMLElement;
+    this.shadowOpacityInput = this.container.querySelector("#slider-pc-shadow-opacity") as HTMLInputElement;
+    this.shadowOpacityValEl = this.container.querySelector("#val-pc-shadow-opacity") as HTMLElement;
   }
 
   private bindEvents(): void {
@@ -184,33 +272,48 @@ export class PhotoCardControls {
     frameCards.forEach((card) => {
       card.addEventListener("click", () => {
         const frameId = card.getAttribute("data-frame") as FrameStyleId;
-        if (frameId && frameId !== this.settings.frameStyle) {
+        if (frameId) {
           this.settings.frameStyle = frameId;
           frameCards.forEach((c) => {
             const isMatch = c.getAttribute("data-frame") === frameId;
             c.classList.toggle("active", isMatch);
             c.setAttribute("aria-checked", isMatch ? "true" : "false");
           });
+
+          const isReview = frameId === "customer-review";
+          const isDelivery =
+            frameId.startsWith("delivery-") || frameId === "delivery-update" || isReview;
+
+          const badgeGroup = this.container.querySelector("#badge-placement-group");
+          badgeGroup?.classList.toggle("hidden", !isDelivery);
+
+          const swapContainer = this.container.querySelector("#swap-action-container");
+          swapContainer?.classList.toggle("hidden", !isReview);
+
           this.onSettingsChange({ ...this.settings });
         }
       });
     });
 
-    // Placement grid buttons
+    // Badge placement buttons
     const posBtns = this.container.querySelectorAll(".pos-btn");
     posBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
-        const pos = btn.getAttribute("data-pos") as LogoPlacement;
+        const pos = btn.getAttribute("data-pos") as BadgePosition;
         if (pos) {
-          this.settings.logoPlacement = pos;
-          posBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-pos") === pos));
-          this.onSettingsChange({ ...this.settings });
+          this.setBadgePosition(pos);
         }
       });
     });
 
-    // Logo size slider
-    this.scaleInput.addEventListener("input", () => {
+    // Customer Review swap button
+    this.container.querySelector("#btn-swap-badges")?.addEventListener("click", () => {
+      this.settings.customerReviewSwap = !this.settings.customerReviewSwap;
+      this.onSettingsChange({ ...this.settings });
+    });
+
+    // Scale slider
+    this.scaleInput?.addEventListener("input", () => {
       const val = parseInt(this.scaleInput.value, 10);
       this.settings.logoScale = val / 100;
       this.scaleValEl.textContent = `${val}%`;
@@ -218,7 +321,7 @@ export class PhotoCardControls {
     });
 
     // Margin slider
-    this.marginInput.addEventListener("input", () => {
+    this.marginInput?.addEventListener("input", () => {
       const val = parseFloat(this.marginInput.value);
       this.settings.logoOffsetX = val;
       this.settings.logoOffsetY = val;
@@ -227,8 +330,30 @@ export class PhotoCardControls {
     });
 
     // White logo toggle
-    this.whiteCheckbox.addEventListener("change", () => {
+    this.whiteCheckbox?.addEventListener("change", () => {
       this.settings.useWhiteLogo = this.whiteCheckbox.checked;
+      this.onSettingsChange({ ...this.settings });
+    });
+
+    // Shadow toggle & sliders
+    this.shadowCheckbox?.addEventListener("change", () => {
+      this.settings.shadow.enabled = this.shadowCheckbox.checked;
+      const body = this.container.querySelector("#pc-shadow-body");
+      body?.classList.toggle("hidden", !this.settings.shadow.enabled);
+      this.onSettingsChange({ ...this.settings });
+    });
+
+    this.shadowBlurInput?.addEventListener("input", () => {
+      const val = parseInt(this.shadowBlurInput.value, 10);
+      this.settings.shadow.blur = val;
+      this.shadowBlurValEl.textContent = `${val}px`;
+      this.onSettingsChange({ ...this.settings });
+    });
+
+    this.shadowOpacityInput?.addEventListener("input", () => {
+      const val = parseInt(this.shadowOpacityInput.value, 10);
+      this.settings.shadow.opacity = val / 100;
+      this.shadowOpacityValEl.textContent = `${val}%`;
       this.onSettingsChange({ ...this.settings });
     });
 
@@ -238,15 +363,38 @@ export class PhotoCardControls {
     });
   }
 
-  public reset(): void {
-    this.settings = { ...DEFAULT_PHOTOCARD_SETTINGS };
-    this.scaleInput.value = Math.round(DEFAULT_PHOTOCARD_SETTINGS.logoScale * 100).toString();
-    this.scaleValEl.textContent = `${Math.round(DEFAULT_PHOTOCARD_SETTINGS.logoScale * 100)}%`;
-    this.marginInput.value = DEFAULT_PHOTOCARD_SETTINGS.logoOffsetX.toString();
-    this.marginValEl.textContent = `${DEFAULT_PHOTOCARD_SETTINGS.logoOffsetX}%`;
-    this.whiteCheckbox.checked = DEFAULT_PHOTOCARD_SETTINGS.useWhiteLogo;
+  public setBadgePosition(pos: BadgePosition, notify = true): void {
+    if (this.settings.badgePosition === pos && this.settings.logoPlacement === pos) return;
+    this.settings.badgePosition = pos;
+    this.settings.logoPlacement = pos;
+    const posBtns = this.container.querySelectorAll(".pos-btn");
+    posBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-pos") === pos));
+    if (notify) {
+      this.onSettingsChange({ ...this.settings });
+    }
+  }
 
-    // Reset frame style selection
+  public reset(): void {
+    this.settings = {
+      ...DEFAULT_PHOTOCARD_SETTINGS,
+      shadow: { ...DEFAULT_PHOTOCARD_SETTINGS.shadow },
+    };
+
+    if (this.scaleInput) {
+      this.scaleInput.value = Math.round(DEFAULT_PHOTOCARD_SETTINGS.logoScale * 100).toString();
+      this.scaleValEl.textContent = `${Math.round(DEFAULT_PHOTOCARD_SETTINGS.logoScale * 100)}%`;
+    }
+    if (this.marginInput) {
+      this.marginInput.value = DEFAULT_PHOTOCARD_SETTINGS.logoOffsetX.toString();
+      this.marginValEl.textContent = `${DEFAULT_PHOTOCARD_SETTINGS.logoOffsetX}%`;
+    }
+    if (this.whiteCheckbox) {
+      this.whiteCheckbox.checked = DEFAULT_PHOTOCARD_SETTINGS.useWhiteLogo;
+    }
+    if (this.shadowCheckbox) {
+      this.shadowCheckbox.checked = DEFAULT_PHOTOCARD_SETTINGS.shadow.enabled;
+    }
+
     const frameCards = this.container.querySelectorAll(".frame-style-card");
     frameCards.forEach((c) => {
       const isMatch = c.getAttribute("data-frame") === DEFAULT_PHOTOCARD_SETTINGS.frameStyle;
@@ -254,11 +402,14 @@ export class PhotoCardControls {
       c.setAttribute("aria-checked", isMatch ? "true" : "false");
     });
 
-    // Reset placement
     const posBtns = this.container.querySelectorAll(".pos-btn");
     posBtns.forEach((b) => {
-      b.classList.toggle("active", b.getAttribute("data-pos") === DEFAULT_PHOTOCARD_SETTINGS.logoPlacement);
+      b.classList.toggle("active", b.getAttribute("data-pos") === DEFAULT_PHOTOCARD_SETTINGS.badgePosition);
     });
+
+    this.container.querySelector("#badge-placement-group")?.classList.add("hidden");
+    this.container.querySelector("#swap-action-container")?.classList.add("hidden");
+    this.container.querySelector("#pc-shadow-body")?.classList.add("hidden");
 
     this.onSettingsChange({ ...this.settings });
   }

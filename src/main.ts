@@ -160,7 +160,7 @@ const curvesPanel = new CurvesPanel({
   },
 });
 
-// Canvas Interaction (Pointer dragging & wheel zooming)
+// Canvas Interaction (Pointer dragging, badge snapping & wheel zooming)
 new CanvasInteraction({
   canvas: previewCanvas,
   getState: () => state,
@@ -170,6 +170,17 @@ new CanvasInteraction({
   },
   onZoomChange: (newZoom: number) => {
     controlsManager.setZoom(newZoom);
+  },
+  onLogoFreePositionChange: (pos) => {
+    state.normalLogo.freePosition = pos;
+    logoControls.setFreePosition(pos.xPercent, pos.yPercent, false);
+    scheduler.requestRender();
+  },
+  onBadgePositionChange: (pos) => {
+    state.photocard.badgePosition = pos;
+    state.photocard.logoPlacement = pos;
+    photocardControls.setBadgePosition(pos, false);
+    scheduler.requestRender();
   },
 });
 
