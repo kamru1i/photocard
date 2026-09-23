@@ -16,6 +16,8 @@ export class PhotoCardControls {
   private scaleValEl!: HTMLElement;
   private marginInput!: HTMLInputElement;
   private marginValEl!: HTMLElement;
+  private strokeInput!: HTMLInputElement;
+  private strokeValEl!: HTMLElement;
   private whiteCheckbox!: HTMLInputElement;
   private shadowCheckbox!: HTMLInputElement;
   private shadowBlurInput!: HTMLInputElement;
@@ -162,7 +164,52 @@ export class PhotoCardControls {
           </div>
         </div>
 
-        <!-- Logo Sizing & Margins (for minimal frames or custom scale) -->
+        <!-- Frame Size, Margin & Edge Control -->
+        <div class="control-section sub-section ${this.settings.frameStyle === "none" ? "hidden" : ""}" id="frame-sizing-group">
+          <div class="control-header" style="margin-bottom: 8px;">
+            <label class="control-name" style="font-size: 0.82rem; font-weight: 700; color: #fff;">Frame Size &amp; Edge Distance</label>
+            <span class="control-hint">Resize frame away from edge</span>
+          </div>
+
+          <!-- Frame Margin / Edge Distance -->
+          <div class="control-group">
+            <div class="control-header">
+              <label for="slider-pc-margin" class="control-name">Distance from Photo Edge</label>
+              <span class="control-val" id="val-pc-margin">${this.settings.frameMargin.toFixed(1)}%</span>
+            </div>
+            <input 
+              type="range" 
+              id="slider-pc-margin" 
+              min="1.0" 
+              max="12.0" 
+              step="0.5" 
+              value="${this.settings.frameMargin}" 
+              class="range-slider"
+              aria-label="Distance from Photo Edge"
+            />
+            <span class="control-hint">Increase to pull frame and badges away from photo edges</span>
+          </div>
+
+          <!-- Frame Border Thickness -->
+          <div class="control-group">
+            <div class="control-header">
+              <label for="slider-pc-stroke" class="control-name">Frame Border Thickness</label>
+              <span class="control-val" id="val-pc-stroke">${this.settings.frameStrokeWidth.toFixed(1)}×</span>
+            </div>
+            <input 
+              type="range" 
+              id="slider-pc-stroke" 
+              min="0.5" 
+              max="2.5" 
+              step="0.1" 
+              value="${this.settings.frameStrokeWidth}" 
+              class="range-slider"
+              aria-label="Frame Border Thickness"
+            />
+          </div>
+        </div>
+
+        <!-- Logo / Badge Scale -->
         <div class="control-group">
           <div class="control-header">
             <label for="slider-pc-logo-size" class="control-name">Logo / Badge Scale</label>
@@ -171,31 +218,14 @@ export class PhotoCardControls {
           <input 
             type="range" 
             id="slider-pc-logo-size" 
-            min="14" 
+            min="16" 
             max="45" 
             step="1" 
             value="${Math.round(this.settings.logoScale * 100)}" 
             class="range-slider"
             aria-label="Logo Scale"
           />
-        </div>
-
-        <!-- Frame Margin Slider -->
-        <div class="control-group">
-          <div class="control-header">
-            <label for="slider-pc-margin" class="control-name">Frame Margin Offset</label>
-            <span class="control-val" id="val-pc-margin">${this.settings.logoOffsetX}%</span>
-          </div>
-          <input 
-            type="range" 
-            id="slider-pc-margin" 
-            min="1.0" 
-            max="8.0" 
-            step="0.5" 
-            value="${this.settings.logoOffsetX}" 
-            class="range-slider"
-            aria-label="Frame Margin Offset"
-          />
+          <span class="control-hint">Proportionally scale badge capsule to prevent edge collision</span>
         </div>
 
         <!-- Drop Shadow Controls -->
@@ -258,6 +288,8 @@ export class PhotoCardControls {
     this.scaleValEl = this.container.querySelector("#val-pc-logo-size") as HTMLElement;
     this.marginInput = this.container.querySelector("#slider-pc-margin") as HTMLInputElement;
     this.marginValEl = this.container.querySelector("#val-pc-margin") as HTMLElement;
+    this.strokeInput = this.container.querySelector("#slider-pc-stroke") as HTMLInputElement;
+    this.strokeValEl = this.container.querySelector("#val-pc-stroke") as HTMLElement;
     this.whiteCheckbox = this.container.querySelector("#chk-pc-logo-white") as HTMLInputElement;
     this.shadowCheckbox = this.container.querySelector("#chk-pc-shadow") as HTMLInputElement;
     this.shadowBlurInput = this.container.querySelector("#slider-pc-shadow-blur") as HTMLInputElement;
@@ -290,6 +322,9 @@ export class PhotoCardControls {
           const swapContainer = this.container.querySelector("#swap-action-container");
           swapContainer?.classList.toggle("hidden", !isReview);
 
+          const frameSizingGroup = this.container.querySelector("#frame-sizing-group");
+          frameSizingGroup?.classList.toggle("hidden", frameId === "none");
+
           this.onSettingsChange({ ...this.settings });
         }
       });
@@ -320,12 +355,21 @@ export class PhotoCardControls {
       this.onSettingsChange({ ...this.settings });
     });
 
-    // Margin slider
+    // Margin slider (Distance from photo edge)
     this.marginInput?.addEventListener("input", () => {
       const val = parseFloat(this.marginInput.value);
+      this.settings.frameMargin = val;
       this.settings.logoOffsetX = val;
       this.settings.logoOffsetY = val;
-      this.marginValEl.textContent = `${val}%`;
+      this.marginValEl.textContent = `${val.toFixed(1)}%`;
+      this.onSettingsChange({ ...this.settings });
+    });
+
+    // Frame stroke thickness slider
+    this.strokeInput?.addEventListener("input", () => {
+      const val = parseFloat(this.strokeInput.value);
+      this.settings.frameStrokeWidth = val;
+      this.strokeValEl.textContent = `${val.toFixed(1)}×`;
       this.onSettingsChange({ ...this.settings });
     });
 
@@ -385,8 +429,12 @@ export class PhotoCardControls {
       this.scaleValEl.textContent = `${Math.round(DEFAULT_PHOTOCARD_SETTINGS.logoScale * 100)}%`;
     }
     if (this.marginInput) {
-      this.marginInput.value = DEFAULT_PHOTOCARD_SETTINGS.logoOffsetX.toString();
-      this.marginValEl.textContent = `${DEFAULT_PHOTOCARD_SETTINGS.logoOffsetX}%`;
+      this.marginInput.value = DEFAULT_PHOTOCARD_SETTINGS.frameMargin.toString();
+      this.marginValEl.textContent = `${DEFAULT_PHOTOCARD_SETTINGS.frameMargin.toFixed(1)}%`;
+    }
+    if (this.strokeInput) {
+      this.strokeInput.value = DEFAULT_PHOTOCARD_SETTINGS.frameStrokeWidth.toString();
+      this.strokeValEl.textContent = `${DEFAULT_PHOTOCARD_SETTINGS.frameStrokeWidth.toFixed(1)}×`;
     }
     if (this.whiteCheckbox) {
       this.whiteCheckbox.checked = DEFAULT_PHOTOCARD_SETTINGS.useWhiteLogo;
@@ -409,6 +457,7 @@ export class PhotoCardControls {
 
     this.container.querySelector("#badge-placement-group")?.classList.add("hidden");
     this.container.querySelector("#swap-action-container")?.classList.add("hidden");
+    this.container.querySelector("#frame-sizing-group")?.classList.add("hidden");
     this.container.querySelector("#pc-shadow-body")?.classList.add("hidden");
 
     this.onSettingsChange({ ...this.settings });

@@ -110,7 +110,9 @@ export const DEFAULT_PHOTOCARD_SETTINGS: Readonly<PhotoCardSettings> = Object.fr
   badgePosition: "top-middle",
   customerReviewSwap: false,
   logoPlacement: "top-middle",
-  logoScale: 0.26, // 26% of photo width
+  frameMargin: 3.5, // 3.5% margin from edge
+  frameStrokeWidth: 1.0, // 1.0x thickness multiplier
+  logoScale: 0.28, // 28% of photo width
   logoOffsetX: 3.5, // 3.5% margin from edge
   logoOffsetY: 3.5, // 3.5% margin from edge
   useWhiteLogo: false,

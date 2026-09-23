@@ -109,7 +109,9 @@ export class CanvasInteraction {
           this.canvas.height,
           state.photocard.badgePosition,
           style,
-          state.photocard.customerReviewSwap
+          state.photocard.customerReviewSwap,
+          state.photocard.frameMargin,
+          state.photocard.logoScale
         );
 
         return badges.some(

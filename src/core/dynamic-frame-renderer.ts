@@ -6,6 +6,9 @@ export interface DynamicFrameOptions {
   customerReviewSwap?: boolean;
   logoAsset?: LogoAsset | null;
   useWhiteLogo?: boolean;
+  marginPercent?: number; // e.g. 3.5 (means 3.5% of min(width, height))
+  strokeMultiplier?: number; // e.g. 1.0
+  badgeScale?: number; // e.g. 0.28
 }
 
 export interface BadgeBoxBounds {
@@ -24,17 +27,20 @@ export function calculateBadgeBounds(
   height: number,
   position: BadgePosition = "top-middle",
   style: FrameStyleId = "delivery-update",
-  swap = false
+  swap = false,
+  marginPercent = 3.5,
+  badgeScale = 0.28
 ): BadgeBoxBounds[] {
   if (style === "none") return [];
 
   const minDim = Math.min(width, height);
-  const baseMargin = Math.round(minDim * 0.032);
+  const baseMargin = Math.max(4, Math.round(minDim * (marginPercent / 100)));
 
   // Proportional badge dimensions
   const isReview = style === "customer-review";
-  const badgeW = Math.max(150, Math.round(minDim * (isReview ? 0.38 : 0.33)));
-  const badgeH = Math.max(38, Math.round(badgeW * (isReview ? 0.22 : 0.26)));
+  const scaleFactor = isReview ? 1.32 : 1.16;
+  const badgeW = Math.max(120, Math.round(minDim * badgeScale * scaleFactor));
+  const badgeH = Math.max(34, Math.round(badgeW * (isReview ? 0.22 : 0.26)));
 
   function getCoordsForPos(pos: BadgePosition): { x: number; y: number } {
     const maxX = Math.max(2, width - badgeW - 2);
@@ -169,9 +175,11 @@ export function renderDynamicFrame(
   ctx.imageSmoothingQuality = "high";
 
   const minDim = Math.min(width, height);
-  const baseMargin = Math.round(minDim * 0.024);
-  const strokeThick = Math.max(3, Math.round(minDim * 0.0055));
-  const strokeThin = Math.max(1, Math.round(minDim * 0.002));
+  const marginPercent = options.marginPercent ?? 3.5;
+  const strokeMultiplier = options.strokeMultiplier ?? 1.0;
+  const baseMargin = Math.max(4, Math.round(minDim * (marginPercent / 100)));
+  const strokeThick = Math.max(2, Math.round(minDim * 0.006 * strokeMultiplier));
+  const strokeThin = Math.max(1, Math.round(minDim * 0.0025 * strokeMultiplier));
 
   switch (style) {
     case "delivery-update":
@@ -199,23 +207,23 @@ export function renderDynamicFrame(
       break;
 
     case "clean":
-      renderCleanBorder(ctx, width, height, Math.round(minDim * 0.04), strokeThick, minDim);
+      renderCleanBorder(ctx, width, height, baseMargin, strokeThick, minDim);
       break;
 
     case "double":
-      renderDoubleBorder(ctx, width, height, Math.round(minDim * 0.04), strokeThick, strokeThin, minDim);
+      renderDoubleBorder(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
       break;
 
     case "corner-accent":
-      renderCornerAccent(ctx, width, height, Math.round(minDim * 0.04), strokeThick, minDim);
+      renderCornerAccent(ctx, width, height, baseMargin, strokeThick, minDim);
       break;
 
     case "premium":
-      renderPremiumFrame(ctx, width, height, Math.round(minDim * 0.04), strokeThick, strokeThin, minDim);
+      renderPremiumFrame(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
       break;
 
     case "offset":
-      renderMinimalOffset(ctx, width, height, Math.round(minDim * 0.04), strokeThick, strokeThin, minDim);
+      renderMinimalOffset(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
       break;
   }
 
@@ -286,7 +294,15 @@ function renderDeliveryFrame(
 
   // 2. Render integrated badge box
   const badgePosition = options.badgePosition || "top-middle";
-  const badges = calculateBadgeBounds(width, height, badgePosition, "delivery-update");
+  const badges = calculateBadgeBounds(
+    width,
+    height,
+    badgePosition,
+    "delivery-update",
+    false,
+    options.marginPercent,
+    options.badgeScale
+  );
 
   if (badges.length > 0) {
     const b = badges[0];
@@ -329,7 +345,15 @@ function renderCustomerReviewFrame(
 
   // 2. Render both integrated badge boxes
   const badgePosition = options.badgePosition || "top-middle";
-  const badges = calculateBadgeBounds(width, height, badgePosition, "customer-review", options.customerReviewSwap);
+  const badges = calculateBadgeBounds(
+    width,
+    height,
+    badgePosition,
+    "customer-review",
+    options.customerReviewSwap,
+    options.marginPercent,
+    options.badgeScale
+  );
 
   badges.forEach((b) => {
     if (b.type === "logo") {
@@ -373,7 +397,15 @@ function renderDeliveryDoubleFrame(
 
   // Badge box
   const badgePosition = options.badgePosition || "top-middle";
-  const badges = calculateBadgeBounds(width, height, badgePosition, "delivery-update");
+  const badges = calculateBadgeBounds(
+    width,
+    height,
+    badgePosition,
+    "delivery-update",
+    false,
+    options.marginPercent,
+    options.badgeScale
+  );
   if (badges.length > 0) {
     const b = badges[0];
     renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, options.logoAsset, options.useWhiteLogo);

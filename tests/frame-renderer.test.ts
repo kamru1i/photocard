@@ -181,4 +181,35 @@ describe("Dynamic Frame Renderer", () => {
       expect((ctx as any).calls).toContain("fill");
     });
   });
+
+  describe("Dynamic Frame Resize & Edge Margin Controls", () => {
+    it("should increase badge inset when frame margin is increased (e.g. 2% to 6%)", () => {
+      const tightBounds = calculateBadgeBounds(2000, 2000, "top-middle", "delivery-update", false, 2.0);
+      const wideBounds = calculateBadgeBounds(2000, 2000, "top-middle", "delivery-update", false, 6.0);
+
+      // In top-middle, a larger marginPercent pushes the badge further down into the canvas
+      expect(wideBounds[0].y).toBeGreaterThan(tightBounds[0].y);
+    });
+
+    it("should scale badge box width and height when badgeScale is changed", () => {
+      const smallBounds = calculateBadgeBounds(2000, 2000, "top-middle", "delivery-update", false, 3.5, 0.20);
+      const largeBounds = calculateBadgeBounds(2000, 2000, "top-middle", "delivery-update", false, 3.5, 0.35);
+
+      expect(largeBounds[0].width).toBeGreaterThan(smallBounds[0].width);
+      expect(largeBounds[0].height).toBeGreaterThan(smallBounds[0].height);
+    });
+
+    it("should render dynamic frame with custom margin and stroke multiplier without errors", () => {
+      const ctx = createMockContext();
+      expect(() =>
+        renderDynamicFrame(ctx, 1920, 1080, "delivery-update", {
+          badgePosition: "bottom-middle",
+          logoAsset: dummyLogo,
+          marginPercent: 5.5,
+          strokeMultiplier: 1.8,
+          badgeScale: 0.25,
+        })
+      ).not.toThrow();
+    });
+  });
 });

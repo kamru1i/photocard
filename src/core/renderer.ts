@@ -55,6 +55,9 @@ export function renderBrandingLayer(
         customerReviewSwap: state.photocard.customerReviewSwap,
         logoAsset,
         useWhiteLogo: state.photocard.useWhiteLogo,
+        marginPercent: state.photocard.frameMargin,
+        strokeMultiplier: state.photocard.frameStrokeWidth,
+        badgeScale: state.photocard.logoScale,
       });
 
       // 2. For minimal frame designs (clean, double, corner-accent, premium, offset), render the independent logo layer
@@ -67,8 +70,8 @@ export function renderBrandingLayer(
             logo: logoAsset,
             placement: state.photocard.logoPlacement,
             scale: state.photocard.logoScale,
-            offsetXPercent: state.photocard.logoOffsetX,
-            offsetYPercent: state.photocard.logoOffsetY,
+            offsetXPercent: state.photocard.frameMargin,
+            offsetYPercent: state.photocard.frameMargin,
             shadow: state.photocard.shadow,
           });
         }

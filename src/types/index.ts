@@ -57,7 +57,9 @@ export interface PhotoCardSettings {
   badgePosition: BadgePosition;
   customerReviewSwap: boolean; // false: Logo on badgePosition & Review opposite; true: swapped
   logoPlacement: LogoPlacement;
-  logoScale: number; // proportional to photo width (0.12 to 0.45)
+  frameMargin: number; // margin/inset percentage of min(width, height) (1.0% to 12.0%)
+  frameStrokeWidth: number; // stroke multiplier (0.5 to 2.5)
+  logoScale: number; // proportional to photo width/badge scale (0.15 to 0.45)
   logoOffsetX: number; // margin offset percentage of min(width, height)
   logoOffsetY: number; // margin offset percentage of min(width, height)
   useWhiteLogo: boolean;

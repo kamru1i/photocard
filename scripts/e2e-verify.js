@@ -203,6 +203,46 @@ async function main() {
     }
     console.log("   ✓ Swapped badges:", swapBefore, "->", swapAfter);
 
+    // 4b. Verify Frame Sizing & Edge Distance Controls
+    console.log("4b. Verifying Frame Sizing & Edge Margin Controls...");
+    const frameSizingVisible = await evalScript(
+      '!document.querySelector("#frame-sizing-group")?.classList.contains("hidden")'
+    );
+    if (!frameSizingVisible) {
+      throw new Error("Frame sizing controls should be visible when a frame is active");
+    }
+
+    await evalScript(`
+      const marginSlider = document.querySelector("#slider-pc-margin");
+      if (marginSlider) {
+        marginSlider.value = "5.5";
+        marginSlider.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      const strokeSlider = document.querySelector("#slider-pc-stroke");
+      if (strokeSlider) {
+        strokeSlider.value = "1.5";
+        strokeSlider.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      const sizeSlider = document.querySelector("#slider-pc-logo-size");
+      if (sizeSlider) {
+        sizeSlider.value = "30";
+        sizeSlider.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    `);
+    await sleep(200);
+
+    const updatedMargin = await evalScript("window.__PHOTO_CARD_STATE__.photocard.frameMargin");
+    const updatedStroke = await evalScript("window.__PHOTO_CARD_STATE__.photocard.frameStrokeWidth");
+    const updatedScale = await evalScript("window.__PHOTO_CARD_STATE__.photocard.logoScale");
+    console.log("   Updated frameMargin:", updatedMargin);
+    console.log("   Updated frameStrokeWidth:", updatedStroke);
+    console.log("   Updated logoScale:", updatedScale);
+
+    if (updatedMargin !== 5.5 || updatedStroke !== 1.5 || updatedScale !== 0.3) {
+      throw new Error(`Frame sizing update failed: margin=${updatedMargin}, stroke=${updatedStroke}, scale=${updatedScale}`);
+    }
+    console.log("   ✓ Frame sizing, margin & thickness controls verified!");
+
     // 5. Test Logo Shadow Option
     console.log("5. Testing Logo Shadow Controls in PhotoCard mode...");
     await evalScript('document.querySelector("#chk-pc-shadow")?.click()');
