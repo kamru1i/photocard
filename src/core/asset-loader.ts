@@ -1,15 +1,15 @@
-import type { OverlayAsset, SourceImage } from "../types/index.ts";
+import type { LogoAsset, SourceImage } from "../types/index.ts";
 
 /**
- * Loads an overlay asset (SVG or PNG) ensuring CORS safety and origin-clean canvas.
+ * Loads a transparent logo asset (PNG or SVG) ensuring CORS safety and origin-clean canvas.
  */
-export async function loadOverlayAsset(
-  id: string,
-  name: string,
+export async function loadLogoAsset(
   url: string,
+  id = "logo",
+  name = "Logo",
   fallbackUrl?: string
-): Promise<OverlayAsset> {
-  const asset: OverlayAsset = {
+): Promise<LogoAsset> {
+  const asset: LogoAsset = {
     id,
     name,
     url,
@@ -25,7 +25,7 @@ export async function loadOverlayAsset(
     const res = await fetch(url, { mode: "cors", cache: "force-cache" });
     if (!res.ok) {
       if (fallbackUrl) {
-        return loadOverlayAsset(id, name, fallbackUrl);
+        return loadLogoAsset(fallbackUrl, id, name);
       }
       throw new Error(`Failed to load asset from ${url}: HTTP ${res.status}`);
     }
@@ -42,16 +42,19 @@ export async function loadOverlayAsset(
   } catch (err: unknown) {
     if (fallbackUrl) {
       try {
-        return await loadOverlayAsset(id, name, fallbackUrl);
+        return await loadLogoAsset(fallbackUrl, id, name);
       } catch {}
     }
 
-    const msg = err instanceof Error ? err.message : "Failed to load overlay asset";
+    const msg = err instanceof Error ? err.message : "Failed to load logo asset";
     asset.loading = false;
     asset.error = msg;
     return asset;
   }
 }
+
+// Backwards-compatible alias for any legacy callers
+export const loadOverlayAsset = loadLogoAsset;
 
 /**
  * Loads a user-uploaded image file with automatic EXIF orientation handling.

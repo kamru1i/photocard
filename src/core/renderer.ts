@@ -1,7 +1,8 @@
-import type { EditorState, PhotoGeometry } from "../types/index.ts";
+import type { AppMode, EditorState, PhotoGeometry } from "../types/index.ts";
 import { calculatePhotoGeometry, calculatePreviewBackingDimensions } from "./geometry.ts";
 import { applyColorPipelineToImageData, getColorPipelineTables } from "../image/lut.ts";
-import { renderOverlay } from "./overlay-renderer.ts";
+import { renderDynamicFrame } from "./dynamic-frame-renderer.ts";
+import { renderLogo } from "./logo-renderer.ts";
 
 export interface RenderContext {
   previewCanvas: HTMLCanvasElement;
@@ -34,8 +35,54 @@ export class RenderScheduler {
 }
 
 /**
+ * Renders the branding layer (dynamic frame and/or logo) on top of the photo.
+ * Strictly guarantees that no color adjustments or filters are applied to the branding.
+ */
+export function renderBrandingLayer(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  state: EditorState,
+  targetWidth: number,
+  targetHeight: number
+): void {
+  if (state.mode === "photocard") {
+    // 1. Render dynamic decorative frame
+    renderDynamicFrame(ctx, targetWidth, targetHeight, state.photocard.frameStyle);
+
+    // 2. Render independent Biqolpo logo
+    const logoAsset = state.photocard.useWhiteLogo ? state.logos.white : state.logos.default;
+    if (logoAsset && logoAsset.loaded && logoAsset.bitmap) {
+      renderLogo({
+        ctx,
+        canvasWidth: targetWidth,
+        canvasHeight: targetHeight,
+        logo: logoAsset,
+        placement: state.photocard.logoPlacement,
+        scale: state.photocard.logoScale,
+        offsetXPercent: state.photocard.logoOffsetX,
+        offsetYPercent: state.photocard.logoOffsetY,
+      });
+    }
+  } else if (state.mode === "logo-only") {
+    // Render independent Biqolpo logo only (no decorative frame)
+    const logoAsset = state.normalLogo.useWhite ? state.logos.white : state.logos.default;
+    if (logoAsset && logoAsset.loaded && logoAsset.bitmap) {
+      renderLogo({
+        ctx,
+        canvasWidth: targetWidth,
+        canvasHeight: targetHeight,
+        logo: logoAsset,
+        placement: state.normalLogo.placement,
+        scale: state.normalLogo.logoScale,
+        offsetXPercent: state.normalLogo.offsetX,
+        offsetYPercent: state.normalLogo.offsetY,
+      });
+    }
+  }
+}
+
+/**
  * Renders the interactive preview canvas with high performance and DPR awareness.
- * The photo aspect ratio defines the canvas shape.
+ * The photo aspect ratio strictly defines the canvas shape.
  */
 export function renderPreview(state: EditorState, ctxRef: RenderContext): PhotoGeometry | null {
   const { previewCanvas, containerElement } = ctxRef;
@@ -106,8 +153,8 @@ export function renderPreview(state: EditorState, ctxRef: RenderContext): PhotoG
     ctx.fillRect(0, 0, dims.width, dims.height);
   }
 
-  // Draw overlay (frame or logo) strictly on top without color modification
-  renderOverlay(ctx, state, dims.width, dims.height);
+  // Draw branding layer (dynamic frame & logo) strictly on top without color modification
+  renderBrandingLayer(ctx, state, dims.width, dims.height);
 
   return geometry;
 }
@@ -177,8 +224,8 @@ export async function compileHighResolutionExport(
 
   onProgress?.("Compositing branding overlay layer...");
 
-  // 5. Render overlay frame or logo on top
-  renderOverlay(ctx, state, width, height);
+  // 5. Render dynamic frame and logo on top
+  renderBrandingLayer(ctx, state, width, height);
 
   onProgress?.("Encoding lossless PNG...");
 
@@ -200,9 +247,11 @@ export async function compileHighResolutionExport(
 }
 
 /**
- * Generates formatted filename: photocard-YYYYMMDD-HHmmss.png
+ * Generates formatted filename:
+ * - photocard-YYYYMMDD-HHmmss.png for PhotoCard mode
+ * - photo-logo-YYYYMMDD-HHmmss.png for Normal Logo mode
  */
-export function generateExportFilename(): string {
+export function generateExportFilename(mode: AppMode = "photocard"): string {
   const now = new Date();
   const pad = (n: number) => n.toString().padStart(2, "0");
   const yyyy = now.getFullYear();
@@ -211,7 +260,9 @@ export function generateExportFilename(): string {
   const hh = pad(now.getHours());
   const min = pad(now.getMinutes());
   const ss = pad(now.getSeconds());
-  return `photocard-${yyyy}${mm}${dd}-${hh}${min}${ss}.png`;
+
+  const prefix = mode === "photocard" ? "photocard" : "photo-logo";
+  return `${prefix}-${yyyy}${mm}${dd}-${hh}${min}${ss}.png`;
 }
 
 /**

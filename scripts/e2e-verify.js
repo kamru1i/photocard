@@ -6,7 +6,7 @@ async function sleep(ms) {
 }
 
 async function main() {
-  console.log("=== Starting Self-Contained E2E Verification for PhotoCard ===");
+  console.log("=== Starting Self-Contained E2E Verification for PhotoCard Dynamic Architecture ===");
 
   // 1. Start Vite dev server
   console.log("Starting Vite dev server...");
@@ -40,6 +40,7 @@ async function main() {
     [
       "--headless=new",
       "--remote-debugging-port=9222",
+      "--window-size=1440,960",
       "--disable-gpu",
       "--no-first-run",
       "--no-default-browser-check",
@@ -111,45 +112,86 @@ async function main() {
     await send("Runtime.enable");
     await send("Page.enable");
     await send("DOM.enable");
+    await send("Emulation.setDeviceMetricsOverride", {
+      width: 1440,
+      height: 960,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
     await send("Page.navigate", { url: "http://localhost:5173/" });
     await sleep(2500);
 
     // 1. Verify Mode Switching
-    console.log("1. Verifying all 3 composition modes...");
+    console.log("1. Verifying workflow modes...");
     const initialMode = await evalScript("window.__PHOTO_CARD_STATE__.mode");
     console.log("   Initial mode:", initialMode);
-    if (initialMode !== "delivery-update") {
-      throw new Error(`Expected initial mode to be delivery-update, got ${initialMode}`);
+    if (initialMode !== "photocard") {
+      throw new Error(`Expected initial mode to be "photocard", got "${initialMode}"`);
     }
 
-    // Switch to Customer Review
-    await evalScript('document.querySelector("#tab-customer-review")?.click()');
-    await sleep(300);
-    const modeReview = await evalScript("window.__PHOTO_CARD_STATE__.mode");
-    console.log("   Mode after switching to Customer Review:", modeReview);
-    if (modeReview !== "customer-review") {
-      throw new Error("Failed to switch to customer-review mode");
+    const isPhotocardVisible = await evalScript(
+      '!document.querySelector("#photocard-controls-container")?.classList.contains("hidden")'
+    );
+    const isLogoVisible = await evalScript(
+      '!document.querySelector("#logo-controls-container")?.classList.contains("hidden")'
+    );
+    console.log("   PhotoCard controls visible:", isPhotocardVisible);
+    console.log("   Logo on Photo controls hidden:", !isLogoVisible);
+    if (!isPhotocardVisible || isLogoVisible) {
+      throw new Error("Initial container visibility state incorrect");
     }
 
-    // Switch to Logo Only
+    // Switch to Logo on Photo
+    console.log("   Switching to Logo on Photo mode...");
     await evalScript('document.querySelector("#tab-logo-only")?.click()');
     await sleep(300);
     const modeLogo = await evalScript("window.__PHOTO_CARD_STATE__.mode");
-    const isLogoSectionVisible = await evalScript(
+    const logoNowVisible = await evalScript(
       '!document.querySelector("#logo-controls-container")?.classList.contains("hidden")'
     );
-    console.log("   Mode after switching to Logo Only:", modeLogo);
-    console.log("   Logo controls section visible:", isLogoSectionVisible);
-    if (modeLogo !== "logo-only" || !isLogoSectionVisible) {
-      throw new Error("Logo Only mode or controls visibility failed");
+    const photocardNowHidden = await evalScript(
+      'document.querySelector("#photocard-controls-container")?.classList.contains("hidden")'
+    );
+    console.log("   Active mode:", modeLogo);
+    console.log("   Logo section visible:", logoNowVisible);
+    console.log("   PhotoCard section hidden:", photocardNowHidden);
+    if (modeLogo !== "logo-only" || !logoNowVisible || !photocardNowHidden) {
+      throw new Error("Failed to switch to Logo on Photo mode");
     }
 
-    // Switch back to Delivery Update
-    await evalScript('document.querySelector("#tab-delivery-update")?.click()');
+    // Switch back to PhotoCard
+    console.log("   Switching back to PhotoCard mode...");
+    await evalScript('document.querySelector("#tab-photocard")?.click()');
     await sleep(300);
 
-    // 2. Upload test image (1920x1080 landscape)
-    console.log("2. Uploading test delivery photo (1920×1080)...");
+    // 2. Test Frame Style selection
+    console.log("2. Verifying all 5 Dynamic Frame designs...");
+    const frameStyles = ["clean", "double", "corner-accent", "premium", "offset"];
+    for (const style of frameStyles) {
+      await evalScript(`document.querySelector("#frame-card-${style}")?.click()`);
+      await sleep(150);
+      const activeStyle = await evalScript("window.__PHOTO_CARD_STATE__.photocard.frameStyle");
+      if (activeStyle !== style) {
+        throw new Error(`Failed to activate frame style "${style}", active is "${activeStyle}"`);
+      }
+      console.log(`   ✓ Activated frame style "${style}"`);
+    }
+
+    // 3. Test 6 Logo Placement Positions
+    console.log("3. Verifying 6 Biqolpo logo placement positions...");
+    const placements = ["left-top", "center-top", "right-top", "left-bottom", "center-bottom", "right-bottom"];
+    for (const pos of placements) {
+      await evalScript(`document.querySelector("#pos-${pos}")?.click()`);
+      await sleep(150);
+      const activePos = await evalScript("window.__PHOTO_CARD_STATE__.photocard.logoPlacement");
+      if (activePos !== pos) {
+        throw new Error(`Failed to select placement "${pos}", active is "${activePos}"`);
+      }
+      console.log(`   ✓ Selected placement "${pos}"`);
+    }
+
+    // 4. Upload test image (1920x1080 landscape)
+    console.log("4. Uploading test delivery photo (1920×1080)...");
     const doc = await send("DOM.getDocument");
     const fileInputNode = await send("DOM.querySelector", {
       nodeId: doc.root.nodeId,
@@ -175,8 +217,8 @@ async function main() {
       throw new Error(`Output dimension rule failed: expected badge to show 1920 × 1080, got ${canvasBadgeText}`);
     }
 
-    // 3. Test RGB Curves
-    console.log("3. Testing RGB Curves interaction...");
+    // 5. Test RGB Curves
+    console.log("5. Testing RGB Curves interaction...");
     await evalScript(`
       // Select Red channel tab
       document.querySelector("#tab-red")?.click();
@@ -193,9 +235,9 @@ async function main() {
     `);
     await sleep(300);
 
-    // 4. Test Export in Mode A (Delivery Update): output dimensions must match 1920x1080
-    console.log("4. Testing export in Delivery Update mode (must be exactly 1920×1080)...");
-    const exportA = await evalScript(`
+    // 6. Test Export in PhotoCard mode: output dimensions must match exactly 1920x1080
+    console.log("6. Testing export in PhotoCard mode (must match uploaded photo 1920×1080 px)...");
+    const exportPhotocard = await evalScript(`
       (async () => {
         const state = window.__PHOTO_CARD_STATE__;
         const width = state.sourceImage.width;
@@ -205,9 +247,24 @@ async function main() {
         const ctx = canvas.getContext("2d");
         ctx.drawImage(state.sourceImage.bitmap, 0, 0, width, height);
 
-        const overlay = state.overlays.get(state.mode);
-        if (overlay && overlay.bitmap) {
-          ctx.drawImage(overlay.bitmap, 0, 0, width, height);
+        // Render dynamic frame
+        const { renderDynamicFrame } = await import("/src/core/dynamic-frame-renderer.ts");
+        renderDynamicFrame(ctx, width, height, state.photocard.frameStyle);
+
+        // Render logo
+        const { renderLogo } = await import("/src/core/logo-renderer.ts");
+        const logoAsset = state.photocard.useWhiteLogo ? state.logos.white : state.logos.default;
+        if (logoAsset && logoAsset.bitmap) {
+          renderLogo({
+            ctx,
+            canvasWidth: width,
+            canvasHeight: height,
+            logo: logoAsset,
+            placement: state.photocard.logoPlacement,
+            scale: state.photocard.logoScale,
+            offsetXPercent: state.photocard.logoOffsetX,
+            offsetYPercent: state.photocard.logoOffsetY,
+          });
         }
 
         const blob = await canvas.convertToBlob({ type: "image/png" });
@@ -219,17 +276,22 @@ async function main() {
         };
       })()
     `);
-    console.log("   Mode A export metadata:", exportA);
-    if (exportA.width !== 1920 || exportA.height !== 1080 || exportA.type !== "image/png" || exportA.size <= 0) {
-      throw new Error(`Mode A export dimensions invalid: ${JSON.stringify(exportA)}`);
+    console.log("   PhotoCard export metadata:", exportPhotocard);
+    if (
+      exportPhotocard.width !== 1920 ||
+      exportPhotocard.height !== 1080 ||
+      exportPhotocard.type !== "image/png" ||
+      exportPhotocard.size <= 0
+    ) {
+      throw new Error(`PhotoCard export dimensions or blob invalid: ${JSON.stringify(exportPhotocard)}`);
     }
 
-    // 5. Test Export in Mode C (Logo Only)
-    console.log("5. Testing Logo Only mode export...");
+    // 7. Test Export in Logo on Photo mode
+    console.log("7. Testing Logo on Photo mode export (1920×1080 px)...");
     await evalScript('document.querySelector("#tab-logo-only")?.click()');
     await sleep(400);
 
-    const exportC = await evalScript(`
+    const exportLogoOnly = await evalScript(`
       (async () => {
         const state = window.__PHOTO_CARD_STATE__;
         const width = state.sourceImage.width;
@@ -239,12 +301,19 @@ async function main() {
         const ctx = canvas.getContext("2d");
         ctx.drawImage(state.sourceImage.bitmap, 0, 0, width, height);
 
-        const logoAsset = state.overlays.get("biqolpo");
+        const { renderLogo } = await import("/src/core/logo-renderer.ts");
+        const logoAsset = state.normalLogo.useWhite ? state.logos.white : state.logos.default;
         if (logoAsset && logoAsset.bitmap) {
-          const logoAspect = logoAsset.width / logoAsset.height;
-          const logoW = width * state.logo.scale;
-          const logoH = logoW / logoAspect;
-          ctx.drawImage(logoAsset.bitmap, 20, height - logoH - 20, logoW, logoH);
+          renderLogo({
+            ctx,
+            canvasWidth: width,
+            canvasHeight: height,
+            logo: logoAsset,
+            placement: state.normalLogo.placement,
+            scale: state.normalLogo.logoScale,
+            offsetXPercent: state.normalLogo.offsetX,
+            offsetYPercent: state.normalLogo.offsetY,
+          });
         }
 
         const blob = await canvas.convertToBlob({ type: "image/png" });
@@ -256,17 +325,39 @@ async function main() {
         };
       })()
     `);
-    console.log("   Mode C export metadata:", exportC);
-    if (exportC.width !== 1920 || exportC.height !== 1080 || exportC.type !== "image/png" || exportC.size <= 0) {
-      throw new Error(`Mode C export dimensions invalid: ${JSON.stringify(exportC)}`);
+    console.log("   Logo on Photo export metadata:", exportLogoOnly);
+    if (
+      exportLogoOnly.width !== 1920 ||
+      exportLogoOnly.height !== 1080 ||
+      exportLogoOnly.type !== "image/png" ||
+      exportLogoOnly.size <= 0
+    ) {
+      throw new Error(`Logo on Photo export dimensions invalid: ${JSON.stringify(exportLogoOnly)}`);
     }
 
-    // Take screenshot of the complete UI with photo, mode, and curves
-    const screenshot = await send("Page.captureScreenshot", { format: "png" });
-    fs.writeFileSync("/tmp/photocard-v2.png", Buffer.from(screenshot.data, "base64"));
-    console.log("   Saved UI screenshot to /tmp/photocard-v2.png");
+    // Switch back to PhotoCard and take UI screenshot
+    await evalScript('document.querySelector("#tab-photocard")?.click()');
+    await sleep(500);
 
-    console.log("=== All PhotoCard Modes, Curves, and Photo-Defined Export Verified! ===");
+    const bounds = await evalScript(`
+      (() => {
+        const pw = document.querySelector("#preview-wrapper")?.getBoundingClientRect();
+        const pc = document.querySelector("#preview-canvas")?.getBoundingClientRect();
+        const ws = document.querySelector("#workspace")?.getBoundingClientRect();
+        return {
+          pw: pw ? { top: pw.top, left: pw.left, width: pw.width, height: pw.height } : null,
+          pc: pc ? { top: pc.top, left: pc.left, width: pc.width, height: pc.height } : null,
+          ws: ws ? { top: ws.top, left: ws.left, width: ws.width, height: ws.height } : null
+        };
+      })()
+    `);
+    console.log("   Layout bounds:", JSON.stringify(bounds, null, 2));
+
+    const screenshot = await send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync("/tmp/photocard-v3.png", Buffer.from(screenshot.data, "base64"));
+    console.log("   Saved UI screenshot to /tmp/photocard-v3.png");
+
+    console.log("=== All PhotoCard Dynamic Workflows, 5 Frames, 6 Placements & Exports Verified! ===");
     ws.close();
   } finally {
     chromeProcess.kill();

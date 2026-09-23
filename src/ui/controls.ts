@@ -1,5 +1,5 @@
-import type { PhotoAdjustments, TransformState } from "../types/index.ts";
-import { DEFAULT_ADJUSTMENTS, DEFAULT_TRANSFORM, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from "../config/assets.ts";
+import type { AppMode, PhotoAdjustments, TransformState } from "../types/index.ts";
+import { DEFAULT_ADJUSTMENTS, DEFAULT_TRANSFORM, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from "../config/frame-styles.ts";
 
 export interface ControlsOptions {
   containerElement: HTMLElement;
@@ -104,7 +104,7 @@ export class ControlsManager {
               <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
               <path d="M3 3v5h5"/>
             </svg>
-            Reset All Controls
+            Reset All Adjustments
           </button>
 
           <button type="button" id="btn-download" class="btn-primary w-full" disabled>
@@ -113,7 +113,7 @@ export class ControlsManager {
               <polyline points="7 10 12 15 17 10"/>
               <line x1="12" y1="15" x2="12" y2="3"/>
             </svg>
-            <span id="btn-download-text">Download Card (PNG)</span>
+            <span id="btn-download-text">Download PhotoCard (PNG)</span>
           </button>
         </div>
       </div>
@@ -260,15 +260,22 @@ export class ControlsManager {
     });
   }
 
-  public updateExportState(hasImage: boolean, frameWidth?: number, frameHeight?: number, isExporting = false): void {
+  public updateExportState(
+    hasImage: boolean,
+    photoWidth?: number,
+    photoHeight?: number,
+    isExporting = false,
+    mode: AppMode = "photocard"
+  ): void {
     this.downloadButton.disabled = !hasImage || isExporting;
     const textEl = this.container.querySelector("#btn-download-text");
     if (!textEl) return;
 
     if (isExporting) {
       textEl.textContent = "Exporting lossless PNG...";
-    } else if (hasImage && frameWidth && frameHeight) {
-      textEl.textContent = `Download Card (${frameWidth} × ${frameHeight} px)`;
+    } else if (hasImage && photoWidth && photoHeight) {
+      const label = mode === "photocard" ? "Download PhotoCard" : "Download Branded Photo";
+      textEl.textContent = `${label} (${photoWidth} × ${photoHeight} px)`;
     } else {
       textEl.textContent = "Upload photo to export";
     }

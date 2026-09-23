@@ -1,4 +1,39 @@
-export type AppMode = "delivery-update" | "customer-review" | "logo-only";
+export type AppMode = "photocard" | "logo-only";
+
+export type FrameStyleId = "clean" | "double" | "corner-accent" | "premium" | "offset";
+
+export type LogoPlacement =
+  | "left-top"
+  | "right-top"
+  | "left-bottom"
+  | "right-bottom"
+  | "center-top"
+  | "center-bottom";
+
+export type LogoSide = "left" | "right";
+
+export interface FrameStyleConfig {
+  id: FrameStyleId;
+  name: string;
+  description: string;
+}
+
+export interface PhotoCardSettings {
+  frameStyle: FrameStyleId;
+  logoPlacement: LogoPlacement;
+  logoScale: number; // proportional to photo width (e.g. 0.15 to 0.50)
+  logoOffsetX: number; // margin offset percentage of min(width, height) (e.g. 2% to 10%)
+  logoOffsetY: number; // margin offset percentage of min(width, height) (e.g. 2% to 10%)
+  useWhiteLogo: boolean; // default false (uses transparent biqolpo.png)
+}
+
+export interface NormalLogoSettings {
+  placement: LogoSide | LogoPlacement;
+  logoScale: number; // proportional to photo width (e.g. 0.15 to 0.50)
+  offsetX: number; // margin offset percentage of min(width, height)
+  offsetY: number; // margin offset percentage of min(width, height)
+  useWhite: boolean;
+}
 
 export type CurveChannel = "master" | "red" | "green" | "blue";
 
@@ -14,36 +49,14 @@ export interface CurvesState {
   blue: CurvePoint[];
 }
 
-export type LogoSide = "left" | "right";
-
-export interface LogoConfig {
-  scale: number;       // 0.1 to 0.6 (fraction of photo width)
-  side: LogoSide;      // "left" | "right"
-  offsetX: number;     // margin offset
-  offsetY: number;     // margin offset
-  useWhite: boolean;   // default false (uses biqolpo.png)
-}
-
-export interface OverlayAsset {
-  id: string;
-  name: string;
-  url: string;
-  width: number;
-  height: number;
-  bitmap: ImageBitmap | HTMLImageElement | null;
-  loaded: boolean;
-  loading: boolean;
-  error: string | null;
-}
-
 export interface PhotoAdjustments {
   brightness: number; // -100 to 100
-  contrast: number;   // -100 to 100
+  contrast: number; // -100 to 100
   saturation: number; // -100 to 100
-  warmth: number;     // -100 to 100
-  tint: number;       // -100 to 100
-  shadows: number;    // -100 to 100
-  midtones: number;   // -100 to 100
+  warmth: number; // -100 to 100
+  tint: number; // -100 to 100
+  shadows: number; // -100 to 100
+  midtones: number; // -100 to 100
   highlights: number; // -100 to 100
 }
 
@@ -79,14 +92,32 @@ export interface PhotoGeometry {
   drawY: number;
 }
 
+export interface LogoAsset {
+  id?: string;
+  name?: string;
+  url?: string;
+  bitmap: ImageBitmap | HTMLImageElement | null;
+  width: number;
+  height: number;
+  loaded: boolean;
+  loading?: boolean;
+  error?: string | null;
+}
+
+export type OverlayAsset = LogoAsset;
+
 export interface EditorState {
   mode: AppMode;
   sourceImage: SourceImage | null;
   transform: TransformState;
   adjustments: PhotoAdjustments;
   curves: CurvesState;
-  logo: LogoConfig;
-  overlays: Map<string, OverlayAsset>;
+  photocard: PhotoCardSettings;
+  normalLogo: NormalLogoSettings;
+  logos: {
+    default: LogoAsset;
+    white: LogoAsset;
+  };
   isExporting: boolean;
   statusMessage: { text: string; type: "info" | "success" | "error" | "warning" } | null;
 }

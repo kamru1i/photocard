@@ -1,16 +1,16 @@
-import type { LogoConfig, LogoSide } from "../types/index.ts";
-import { DEFAULT_LOGO } from "../config/assets.ts";
+import type { LogoSide, NormalLogoSettings } from "../types/index.ts";
+import { DEFAULT_NORMALLOGO_SETTINGS } from "../config/frame-styles.ts";
 
 export interface LogoControlsOptions {
   containerElement: HTMLElement;
-  initialConfig: LogoConfig;
-  onLogoChange: (config: LogoConfig) => void;
+  initialSettings: NormalLogoSettings;
+  onSettingsChange: (settings: NormalLogoSettings) => void;
 }
 
 export class LogoControls {
   private container: HTMLElement;
-  private config: LogoConfig;
-  private onLogoChange: (config: LogoConfig) => void;
+  private settings: NormalLogoSettings;
+  private onSettingsChange: (settings: NormalLogoSettings) => void;
 
   private scaleInput!: HTMLInputElement;
   private scaleValEl!: HTMLElement;
@@ -20,8 +20,8 @@ export class LogoControls {
 
   constructor(options: LogoControlsOptions) {
     this.container = options.containerElement;
-    this.config = { ...options.initialConfig };
-    this.onLogoChange = options.onLogoChange;
+    this.settings = { ...options.initialSettings };
+    this.onSettingsChange = options.onSettingsChange;
 
     this.render();
     this.bindEvents();
@@ -31,7 +31,7 @@ export class LogoControls {
     this.container.innerHTML = `
       <div class="control-section logo-section" id="logo-controls-panel">
         <div class="section-title">
-          <span>Biqolpo Logo Settings</span>
+          <span>Biqolpo Logo on Photo</span>
           <button type="button" class="btn-text-sm" id="btn-reset-logo" title="Reset Logo Placement">Reset</button>
         </div>
 
@@ -41,7 +41,7 @@ export class LogoControls {
           <div class="segmented-control" role="group" aria-label="Logo Horizontal Side">
             <button 
               type="button" 
-              class="seg-btn ${this.config.side === "left" ? "active" : ""}" 
+              class="seg-btn ${this.settings.placement === "left" || this.settings.placement === "left-bottom" ? "active" : ""}" 
               data-side="left"
               id="seg-logo-left"
             >
@@ -49,7 +49,7 @@ export class LogoControls {
             </button>
             <button 
               type="button" 
-              class="seg-btn ${this.config.side === "right" ? "active" : ""}" 
+              class="seg-btn ${this.settings.placement === "right" || this.settings.placement === "right-bottom" ? "active" : ""}" 
               data-side="right"
               id="seg-logo-right"
             >
@@ -62,48 +62,53 @@ export class LogoControls {
         <div class="control-group">
           <div class="control-header">
             <label for="slider-logo-size" class="control-name">Logo Size</label>
-            <span class="control-val" id="val-logo-size">${Math.round(this.config.scale * 100)}%</span>
+            <span class="control-val" id="val-logo-size">${Math.round(this.settings.logoScale * 100)}%</span>
           </div>
           <input 
             type="range" 
             id="slider-logo-size" 
             min="10" 
-            max="60" 
+            max="50" 
             step="1" 
-            value="${Math.round(this.config.scale * 100)}" 
+            value="${Math.round(this.settings.logoScale * 100)}" 
             class="range-slider"
             aria-label="Logo Size"
           />
           <div class="slider-ticks">
             <span>10%</span>
-            <span>28% (Default)</span>
-            <span>60%</span>
+            <span>26% (Default)</span>
+            <span>50%</span>
           </div>
         </div>
 
         <!-- Margin Offset Slider -->
         <div class="control-group">
           <div class="control-header">
-            <label for="slider-logo-margin" class="control-name">Corner Margin</label>
-            <span class="control-val" id="val-logo-margin">${this.config.offsetX}px</span>
+            <label for="slider-logo-margin" class="control-name">Photo Margin</label>
+            <span class="control-val" id="val-logo-margin">${this.settings.offsetX}%</span>
           </div>
           <input 
             type="range" 
             id="slider-logo-margin" 
-            min="10" 
-            max="80" 
-            step="2" 
-            value="${this.config.offsetX}" 
+            min="1.5" 
+            max="8.0" 
+            step="0.5" 
+            value="${this.settings.offsetX}" 
             class="range-slider"
-            aria-label="Corner Margin"
+            aria-label="Photo Margin"
           />
+          <div class="slider-ticks">
+            <span>1.5%</span>
+            <span>3.5% (Default)</span>
+            <span>8%</span>
+          </div>
         </div>
 
         <!-- White Logo Variant Toggle -->
         <div class="control-group checkbox-group">
           <label class="checkbox-label" for="chk-logo-white">
-            <input type="checkbox" id="chk-logo-white" ${this.config.useWhite ? "checked" : ""} />
-            <span>Use White Logo (for dark photos)</span>
+            <input type="checkbox" id="chk-logo-white" ${this.settings.useWhite ? "checked" : ""} />
+            <span>Use White Logo (for dark or colored photos)</span>
           </label>
         </div>
       </div>
@@ -123,9 +128,9 @@ export class LogoControls {
       btn.addEventListener("click", () => {
         const side = btn.getAttribute("data-side") as LogoSide;
         if (side) {
-          this.config.side = side;
+          this.settings.placement = side;
           sideBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-side") === side));
-          this.onLogoChange({ ...this.config });
+          this.onSettingsChange({ ...this.settings });
         }
       });
     });
@@ -133,24 +138,24 @@ export class LogoControls {
     // Scale slider
     this.scaleInput.addEventListener("input", () => {
       const val = parseInt(this.scaleInput.value, 10);
-      this.config.scale = val / 100;
+      this.settings.logoScale = val / 100;
       this.scaleValEl.textContent = `${val}%`;
-      this.onLogoChange({ ...this.config });
+      this.onSettingsChange({ ...this.settings });
     });
 
     // Margin slider
     this.marginInput.addEventListener("input", () => {
-      const val = parseInt(this.marginInput.value, 10);
-      this.config.offsetX = val;
-      this.config.offsetY = val;
-      this.marginValEl.textContent = `${val}px`;
-      this.onLogoChange({ ...this.config });
+      const val = parseFloat(this.marginInput.value);
+      this.settings.offsetX = val;
+      this.settings.offsetY = val;
+      this.marginValEl.textContent = `${val}%`;
+      this.onSettingsChange({ ...this.settings });
     });
 
     // White logo toggle
     this.whiteCheckbox.addEventListener("change", () => {
-      this.config.useWhite = this.whiteCheckbox.checked;
-      this.onLogoChange({ ...this.config });
+      this.settings.useWhite = this.whiteCheckbox.checked;
+      this.onSettingsChange({ ...this.settings });
     });
 
     // Reset button
@@ -160,17 +165,17 @@ export class LogoControls {
   }
 
   public reset(): void {
-    this.config = { ...DEFAULT_LOGO };
-    this.scaleInput.value = Math.round(DEFAULT_LOGO.scale * 100).toString();
-    this.scaleValEl.textContent = `${Math.round(DEFAULT_LOGO.scale * 100)}%`;
-    this.marginInput.value = DEFAULT_LOGO.offsetX.toString();
-    this.marginValEl.textContent = `${DEFAULT_LOGO.offsetX}px`;
-    this.whiteCheckbox.checked = DEFAULT_LOGO.useWhite;
+    this.settings = { ...DEFAULT_NORMALLOGO_SETTINGS };
+    this.scaleInput.value = Math.round(DEFAULT_NORMALLOGO_SETTINGS.logoScale * 100).toString();
+    this.scaleValEl.textContent = `${Math.round(DEFAULT_NORMALLOGO_SETTINGS.logoScale * 100)}%`;
+    this.marginInput.value = DEFAULT_NORMALLOGO_SETTINGS.offsetX.toString();
+    this.marginValEl.textContent = `${DEFAULT_NORMALLOGO_SETTINGS.offsetX}%`;
+    this.whiteCheckbox.checked = DEFAULT_NORMALLOGO_SETTINGS.useWhite;
 
     const sideBtns = this.container.querySelectorAll(".seg-btn");
-    sideBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-side") === DEFAULT_LOGO.side));
+    sideBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-side") === DEFAULT_NORMALLOGO_SETTINGS.placement));
 
-    this.onLogoChange({ ...this.config });
+    this.onSettingsChange({ ...this.settings });
   }
 
   public setVisible(visible: boolean): void {

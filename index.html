@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Instant high-resolution client-side delivery update card generator."
+      content="Instant high-resolution client-side delivery update and photo card generator."
     />
     <title>PhotoCard</title>
     <link rel="stylesheet" href="/src/styles/app.css" />
@@ -31,7 +31,7 @@
         <div>
           <h1 class="brand-title">PhotoCard</h1>
         </div>
-        <span class="brand-badge"> Card Studio</span>
+        <span class="brand-badge">Card Studio</span>
       </div>
 
       <div class="header-status">
@@ -89,7 +89,7 @@
                 <line x1="12" y1="3" x2="12" y2="15" />
               </svg>
             </div>
-            <h2 class="dropzone-title">Upload Delivery Photo</h2>
+            <h2 class="dropzone-title">Upload Photo</h2>
             <p class="dropzone-subtitle">
               Drag and drop delivery photo here, click to browse, or paste with
               <kbd>Ctrl+V</kbd> / <kbd>Cmd+V</kbd>
@@ -117,7 +117,10 @@
           <!-- Mode Selection Section -->
           <div id="mode-selector-container"></div>
 
-          <!-- Logo Only Mode Controls -->
+          <!-- PhotoCard Workflow Controls (Dynamic Frame & Logo) -->
+          <div id="photocard-controls-container"></div>
+
+          <!-- Logo on Photo Workflow Controls -->
           <div id="logo-controls-container" class="hidden"></div>
 
           <!-- Interactive RGB Curves Panel -->

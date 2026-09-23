@@ -24,36 +24,21 @@ export class ModeSelector {
     this.container.innerHTML = `
       <div class="mode-selector-wrapper">
         <label class="control-label">Composition Mode</label>
-        <div class="mode-tabs" role="tablist" aria-label="Template Mode Selector">
+        <div class="mode-tabs" role="tablist" aria-label="Workflow Mode Selector">
           <button 
             type="button" 
             role="tab" 
-            aria-selected="${this.currentMode === "delivery-update" ? "true" : "false"}"
-            class="mode-tab ${this.currentMode === "delivery-update" ? "active" : ""}" 
-            data-mode="delivery-update"
-            id="tab-delivery-update"
+            aria-selected="${this.currentMode === "photocard" ? "true" : "false"}"
+            class="mode-tab ${this.currentMode === "photocard" ? "active" : ""}" 
+            data-mode="photocard"
+            id="tab-photocard"
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="1" y="3" width="15" height="13"></rect>
-              <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
-              <circle cx="5.5" cy="18.5" r="2.5"></circle>
-              <circle cx="18.5" cy="18.5" r="2.5"></circle>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="3" y1="9" x2="21" y2="9"></line>
+              <line x1="9" y1="21" x2="9" y2="9"></line>
             </svg>
-            Delivery Update
-          </button>
-
-          <button 
-            type="button" 
-            role="tab" 
-            aria-selected="${this.currentMode === "customer-review" ? "true" : "false"}"
-            class="mode-tab ${this.currentMode === "customer-review" ? "active" : ""}" 
-            data-mode="customer-review"
-            id="tab-customer-review"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-            </svg>
-            Customer Review
+            PhotoCard
           </button>
 
           <button 
@@ -64,12 +49,12 @@ export class ModeSelector {
             data-mode="logo-only"
             id="tab-logo-only"
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
               <path d="M2 17l10 5 10-5"></path>
               <path d="M2 12l10 5 10-5"></path>
             </svg>
-            Logo Only
+            Logo on Photo
           </button>
         </div>
       </div>

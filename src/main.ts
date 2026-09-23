@@ -1,14 +1,23 @@
-import type { AppMode, CurvesState, EditorState, LogoConfig, OverlayAsset, PhotoAdjustments, SourceImage, TransformState } from "./types/index.ts";
+import type {
+  AppMode,
+  CurvesState,
+  EditorState,
+  NormalLogoSettings,
+  PhotoAdjustments,
+  PhotoCardSettings,
+  SourceImage,
+  TransformState,
+} from "./types/index.ts";
 import {
   createDefaultCurves,
   DEFAULT_ADJUSTMENTS,
-  DEFAULT_LOGO,
+  DEFAULT_NORMALLOGO_SETTINGS,
+  DEFAULT_PHOTOCARD_SETTINGS,
   DEFAULT_TRANSFORM,
-  LOGO_ASSETS,
-  MODE_ASSETS,
-} from "./config/assets.ts";
+  LOGO_PATHS,
+} from "./config/frame-styles.ts";
 import { calculatePhotoGeometry } from "./core/geometry.ts";
-import { loadOverlayAsset } from "./core/asset-loader.ts";
+import { loadLogoAsset } from "./core/asset-loader.ts";
 import {
   compileHighResolutionExport,
   generateExportFilename,
@@ -21,22 +30,27 @@ import { ControlsManager } from "./ui/controls.ts";
 import { CurvesPanel } from "./ui/curves-panel.ts";
 import { LogoControls } from "./ui/logo-controls.ts";
 import { ModeSelector } from "./ui/mode-selector.ts";
+import { PhotoCardControls } from "./ui/photocard-controls.ts";
 import { UploadManager } from "./ui/upload.ts";
 
 // Initialize Central Editor State
 const state: EditorState = {
-  mode: "delivery-update",
+  mode: "photocard",
   sourceImage: null,
   transform: { ...DEFAULT_TRANSFORM },
   adjustments: { ...DEFAULT_ADJUSTMENTS },
   curves: createDefaultCurves(),
-  logo: { ...DEFAULT_LOGO },
-  overlays: new Map<string, OverlayAsset>(),
+  photocard: { ...DEFAULT_PHOTOCARD_SETTINGS },
+  normalLogo: { ...DEFAULT_NORMALLOGO_SETTINGS },
+  logos: {
+    default: { bitmap: null, width: 0, height: 0, loaded: false },
+    white: { bitmap: null, width: 0, height: 0, loaded: false },
+  },
   isExporting: false,
   statusMessage: null,
 };
 
-// Expose state for testing and inspection
+// Expose state globally for headless testing and inspection
 if (typeof window !== "undefined") {
   (window as unknown as { __PHOTO_CARD_STATE__: EditorState }).__PHOTO_CARD_STATE__ = state;
 }
@@ -51,6 +65,7 @@ const canvasInfoBadge = document.getElementById("canvas-info-badge") as HTMLElem
 const btnReplacePhoto = document.getElementById("btn-replace-photo") as HTMLButtonElement;
 const btnRemovePhoto = document.getElementById("btn-remove-photo") as HTMLButtonElement;
 const modeSelectorContainer = document.getElementById("mode-selector-container") as HTMLElement;
+const photocardControlsContainer = document.getElementById("photocard-controls-container") as HTMLElement;
 const logoControlsContainer = document.getElementById("logo-controls-container") as HTMLElement;
 const curvesContainer = document.getElementById("curves-container") as HTMLElement;
 const controlsContainer = document.getElementById("controls-container") as HTMLElement;
@@ -82,65 +97,58 @@ const scheduler = new RenderScheduler((_token) => {
   });
 });
 
-// Asynchronously preload all template & logo overlay assets
-async function preloadOverlays(): Promise<void> {
-  const loads = [
-    loadOverlayAsset(
-      MODE_ASSETS["delivery-update"].id,
-      MODE_ASSETS["delivery-update"].name,
-      MODE_ASSETS["delivery-update"].url,
-      MODE_ASSETS["delivery-update"].fallbackUrl
-    ),
-    loadOverlayAsset(
-      MODE_ASSETS["customer-review"].id,
-      MODE_ASSETS["customer-review"].name,
-      MODE_ASSETS["customer-review"].url,
-      MODE_ASSETS["customer-review"].fallbackUrl
-    ),
-    loadOverlayAsset(
-      LOGO_ASSETS.default.id,
-      LOGO_ASSETS.default.name,
-      LOGO_ASSETS.default.url
-    ),
-    loadOverlayAsset(
-      LOGO_ASSETS.white.id,
-      LOGO_ASSETS.white.name,
-      LOGO_ASSETS.white.url
-    ),
-  ];
+// Asynchronously preload independent Biqolpo logo assets
+async function preloadLogos(): Promise<void> {
+  try {
+    const [defaultLogo, whiteLogo] = await Promise.all([
+      loadLogoAsset(LOGO_PATHS.default, "biqolpo", "Biqolpo Logo"),
+      loadLogoAsset(LOGO_PATHS.white, "biqolpo-white", "Biqolpo White Logo"),
+    ]);
 
-  const results = await Promise.allSettled(loads);
-  results.forEach((res) => {
-    if (res.status === "fulfilled") {
-      state.overlays.set(res.value.id, res.value);
-    }
-  });
-
-  scheduler.requestRender();
+    state.logos.default = defaultLogo;
+    state.logos.white = whiteLogo;
+  } catch (err) {
+    console.error("Failed to preload logo assets:", err);
+  } finally {
+    scheduler.requestRender();
+  }
 }
-preloadOverlays();
+preloadLogos();
 
-// Mode Selector
+// Mode Selector (Workflow A: PhotoCard vs Workflow B: Logo on Photo)
 new ModeSelector({
   containerElement: modeSelectorContainer,
   initialMode: state.mode,
   onModeChange: (newMode: AppMode) => {
     state.mode = newMode;
+    photocardControls.setVisible(newMode === "photocard");
     logoControls.setVisible(newMode === "logo-only");
     updateUIState();
     scheduler.requestRender();
   },
 });
 
-// Logo Controls (Visible in Logo Only mode)
-const logoControls = new LogoControls({
-  containerElement: logoControlsContainer,
-  initialConfig: state.logo,
-  onLogoChange: (newLogo: LogoConfig) => {
-    state.logo = newLogo;
+// PhotoCard Controls (Workflow A: Dynamic Frame Style + 6 Logo Placements)
+const photocardControls = new PhotoCardControls({
+  containerElement: photocardControlsContainer,
+  initialSettings: state.photocard,
+  onSettingsChange: (newSettings: PhotoCardSettings) => {
+    state.photocard = newSettings;
     scheduler.requestRender();
   },
 });
+
+// Normal Logo Controls (Workflow B: Corner Placement on Photo)
+const logoControls = new LogoControls({
+  containerElement: logoControlsContainer,
+  initialSettings: state.normalLogo,
+  onSettingsChange: (newSettings: NormalLogoSettings) => {
+    state.normalLogo = newSettings;
+    scheduler.requestRender();
+  },
+});
+// Initially hidden if default mode is photocard
+logoControls.setVisible(state.mode === "logo-only");
 
 // Curves Panel (Interactive RGB Curve editor)
 const curvesPanel = new CurvesPanel({
@@ -194,6 +202,7 @@ const controlsManager = new ControlsManager({
     state.adjustments = { ...DEFAULT_ADJUSTMENTS };
     state.curves = createDefaultCurves();
     curvesPanel.setCurves(state.curves);
+    photocardControls.reset();
     logoControls.reset();
     scheduler.requestRender();
     showToast("Adjustments, curves, and composition reset", "info", 2000);
@@ -242,12 +251,7 @@ function updateUIState(): void {
   if (hasImage && state.sourceImage) {
     dropzone.classList.add("hidden");
     canvasToolbar.classList.remove("hidden");
-    const modeName =
-      state.mode === "delivery-update"
-        ? "Delivery Update"
-        : state.mode === "customer-review"
-        ? "Customer Review"
-        : "Logo Only";
+    const modeName = state.mode === "photocard" ? "PhotoCard" : "Logo on Photo";
     canvasInfoBadge.textContent = `${state.sourceImage.width} × ${state.sourceImage.height} px • ${modeName}`;
   } else {
     dropzone.classList.remove("hidden");
@@ -258,7 +262,8 @@ function updateUIState(): void {
     hasImage,
     state.sourceImage?.width,
     state.sourceImage?.height,
-    state.isExporting
+    state.isExporting,
+    state.mode
   );
 }
 
@@ -275,10 +280,11 @@ async function handleExport(): Promise<void> {
     state.isExporting = true;
     updateUIState();
 
-    showToast(`Exporting at native resolution (${state.sourceImage.width} × ${state.sourceImage.height} px)...`, "info", 2000);
+    const modeLabel = state.mode === "photocard" ? "PhotoCard" : "branded photo";
+    showToast(`Exporting ${modeLabel} at native resolution (${state.sourceImage.width} × ${state.sourceImage.height} px)...`, "info", 2000);
 
     const blob = await compileHighResolutionExport(state);
-    const filename = generateExportFilename();
+    const filename = generateExportFilename(state.mode);
     triggerBlobDownload(blob, filename);
 
     showToast(`Exported "${filename}" (${state.sourceImage.width} × ${state.sourceImage.height} px)`, "success", 4000);
