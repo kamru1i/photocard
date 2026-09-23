@@ -1,17 +1,20 @@
-import type { FrameAsset, FrameConfig, SourceImage } from "../types/index.ts";
+import type { OverlayAsset, SourceImage } from "../types/index.ts";
 
 /**
- * Loads a frame overlay image safely, ensuring CORS-safety, origin-cleanliness,
- * and automatic intrinsic dimension detection.
+ * Loads an overlay asset (SVG or PNG) ensuring CORS safety and origin-clean canvas.
  */
-export async function loadFrameAsset(config: FrameConfig): Promise<FrameAsset> {
-  const asset: FrameAsset = {
-    id: config.id,
-    name: config.name,
-    url: config.url,
+export async function loadOverlayAsset(
+  id: string,
+  name: string,
+  url: string,
+  fallbackUrl?: string
+): Promise<OverlayAsset> {
+  const asset: OverlayAsset = {
+    id,
+    name,
+    url,
     width: 0,
     height: 0,
-    aspectRatio: 1,
     bitmap: null,
     loaded: false,
     loading: true,
@@ -19,73 +22,34 @@ export async function loadFrameAsset(config: FrameConfig): Promise<FrameAsset> {
   };
 
   try {
-    // 1. Prefer fetch + Blob + createImageBitmap for maximum CORS safety & origin-clean canvas
-    const response = await fetch(config.url, {
-      mode: "cors",
-      cache: "force-cache",
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: Failed to load frame (${response.statusText || "Not found"})`);
-    }
-
-    const blob = await response.blob();
-    if (blob.size === 0) {
-      throw new Error("Frame asset file is empty");
-    }
-
-    let bitmap: ImageBitmap | HTMLImageElement;
-    let width = 0;
-    let height = 0;
-
-    if (typeof createImageBitmap === "function") {
-      try {
-        bitmap = await createImageBitmap(blob);
-        width = bitmap.width;
-        height = bitmap.height;
-      } catch (err) {
-        // Fallback to Image element if createImageBitmap rejects
-        bitmap = await loadImageElementFromBlob(blob);
-        width = (bitmap as HTMLImageElement).naturalWidth;
-        height = (bitmap as HTMLImageElement).naturalHeight;
+    const res = await fetch(url, { mode: "cors", cache: "force-cache" });
+    if (!res.ok) {
+      if (fallbackUrl) {
+        return loadOverlayAsset(id, name, fallbackUrl);
       }
-    } else {
-      bitmap = await loadImageElementFromBlob(blob);
-      width = (bitmap as HTMLImageElement).naturalWidth;
-      height = (bitmap as HTMLImageElement).naturalHeight;
+      throw new Error(`Failed to load asset from ${url}: HTTP ${res.status}`);
     }
 
-    if (width <= 0 || height <= 0) {
-      throw new Error("Invalid frame dimensions detected");
-    }
+    const blob = await res.blob();
+    const img = await loadImageElementFromBlob(blob);
 
-    asset.width = width;
-    asset.height = height;
-    asset.aspectRatio = width / height;
-    asset.bitmap = bitmap;
+    asset.width = img.naturalWidth;
+    asset.height = img.naturalHeight;
+    asset.bitmap = img;
     asset.loaded = true;
     asset.loading = false;
-    asset.error = null;
     return asset;
   } catch (err: unknown) {
-    // Attempt fallback with standard HTMLImageElement with crossOrigin = "anonymous"
-    try {
-      const img = await loadImageElementFromUrl(config.url);
-      asset.width = img.naturalWidth;
-      asset.height = img.naturalHeight;
-      asset.aspectRatio = img.naturalWidth / img.naturalHeight;
-      asset.bitmap = img;
-      asset.loaded = true;
-      asset.loading = false;
-      asset.error = null;
-      return asset;
-    } catch {
-      const message = err instanceof Error ? err.message : "Failed to load frame asset";
-      asset.loading = false;
-      asset.loaded = false;
-      asset.error = message;
-      return asset;
+    if (fallbackUrl) {
+      try {
+        return await loadOverlayAsset(id, name, fallbackUrl);
+      } catch {}
     }
+
+    const msg = err instanceof Error ? err.message : "Failed to load overlay asset";
+    asset.loading = false;
+    asset.error = msg;
+    return asset;
   }
 }
 
@@ -112,8 +76,7 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
         filename: file.name,
         mimeType: file.type || "image/png",
       };
-    } catch (e) {
-      // Some browsers might not support the options parameter; try without options
+    } catch {
       try {
         const bitmap = await createImageBitmap(file);
         return {
@@ -124,13 +87,11 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
           filename: file.name,
           mimeType: file.type || "image/png",
         };
-      } catch {
-        // Fallback to Image element
-      }
+      } catch {}
     }
   }
 
-  // Fallback path: HTMLImageElement with object URL
+  // Fallback to HTMLImageElement
   const objectUrl = URL.createObjectURL(file);
   try {
     const img = await loadImageElementFromUrl(objectUrl);
@@ -143,38 +104,28 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
       mimeType: file.type || "image/png",
       objectUrl,
     };
-  } catch (err) {
+  } catch {
     URL.revokeObjectURL(objectUrl);
     throw new Error(`Failed to decode image "${file.name}". The file may be corrupted.`);
   }
 }
 
-/**
- * Releases memory resources associated with a SourceImage.
- */
 export function disposeSourceImage(img: SourceImage | null): void {
   if (!img) return;
 
   if (img.bitmap && typeof (img.bitmap as ImageBitmap).close === "function") {
     try {
       (img.bitmap as ImageBitmap).close();
-    } catch {
-      // Already closed
-    }
+    } catch {}
   }
 
   if (img.objectUrl) {
     try {
       URL.revokeObjectURL(img.objectUrl);
-    } catch {
-      // Ignored
-    }
+    } catch {}
   }
 }
 
-/**
- * Helper to load HTMLImageElement from a Blob.
- */
 function loadImageElementFromBlob(blob: Blob): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
@@ -192,9 +143,6 @@ function loadImageElementFromBlob(blob: Blob): Promise<HTMLImageElement> {
   });
 }
 
-/**
- * Helper to load HTMLImageElement from a URL.
- */
 function loadImageElementFromUrl(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();

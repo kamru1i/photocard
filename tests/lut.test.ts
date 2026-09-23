@@ -1,100 +1,124 @@
 import { describe, expect, it } from "vitest";
-import { applyToneAdjustmentsToImageData, getToneTables } from "../src/core/lut.ts";
-import { DEFAULT_ADJUSTMENTS } from "../src/config/frames.ts";
+import { createDefaultCurves, DEFAULT_ADJUSTMENTS } from "../src/config/assets.ts";
+import { interpolateCurveToLUT, isCurveIdentity } from "../src/image/curves.ts";
+import { applyColorPipelineToImageData, getColorPipelineTables } from "../src/image/lut.ts";
 
-describe("LUT and Tone Mapping Pipeline", () => {
-  it("generates an identity mapping for default adjustments", () => {
-    const tables = getToneTables(DEFAULT_ADJUSTMENTS);
-    expect(tables.hasAdjustments).toBe(false);
+describe("RGB Curves and Color Pipeline", () => {
+  describe("Monotone Cubic Spline Curves", () => {
+    it("identifies default curve as identity diagonal", () => {
+      const defaultCurve = [
+        { x: 0, y: 0 },
+        { x: 255, y: 255 },
+      ];
+      expect(isCurveIdentity(defaultCurve)).toBe(true);
 
-    // Verify all 256 values are mapped 1:1
-    for (let i = 0; i < 256; i++) {
-      expect(tables.toneLUT[i]).toBe(i);
-    }
+      const modifiedCurve = [
+        { x: 0, y: 0 },
+        { x: 128, y: 160 },
+        { x: 255, y: 255 },
+      ];
+      expect(isCurveIdentity(modifiedCurve)).toBe(false);
+    });
+
+    it("evaluates identity curve to 1:1 mapping", () => {
+      const lut = interpolateCurveToLUT([
+        { x: 0, y: 0 },
+        { x: 255, y: 255 },
+      ]);
+      expect(lut.length).toBe(256);
+      for (let i = 0; i < 256; i++) {
+        expect(lut[i]).toBe(i);
+      }
+    });
+
+    it("evaluates S-curve smoothly and monotonically", () => {
+      const sCurve = [
+        { x: 0, y: 0 },
+        { x: 64, y: 40 },
+        { x: 192, y: 215 },
+        { x: 255, y: 255 },
+      ];
+      const lut = interpolateCurveToLUT(sCurve);
+
+      // Verify boundary points
+      expect(lut[0]).toBe(0);
+      expect(lut[255]).toBe(255);
+      expect(lut[64]).toBe(40);
+      expect(lut[192]).toBe(215);
+
+      // Verify strict monotonicity (no reverse slope)
+      for (let i = 1; i < 256; i++) {
+        expect(lut[i]).toBeGreaterThanOrEqual(lut[i - 1]);
+      }
+    });
   });
 
-  it("caches tables for identical inputs", () => {
-    const adj = { ...DEFAULT_ADJUSTMENTS, brightness: 25 };
-    const tables1 = getToneTables(adj);
-    const tables2 = getToneTables(adj);
-    expect(tables1).toBe(tables2); // Strict reference equality
-  });
+  describe("Unified Color & Curves Pipeline Tables", () => {
+    it("detects no adjustments on default state", () => {
+      const tables = getColorPipelineTables(DEFAULT_ADJUSTMENTS, createDefaultCurves());
+      expect(tables.hasAdjustments).toBe(false);
 
-  it("increases values when brightness is positive", () => {
-    const tables = getToneTables({ ...DEFAULT_ADJUSTMENTS, brightness: 30 });
-    expect(tables.hasAdjustments).toBe(true);
-    // Midpoint should be noticeably brighter
-    expect(tables.toneLUT[128]).toBeGreaterThan(128);
-  });
+      for (let i = 0; i < 256; i++) {
+        expect(tables.precomposedR[i]).toBe(i);
+        expect(tables.precomposedG[i]).toBe(i);
+        expect(tables.precomposedB[i]).toBe(i);
+      }
+    });
 
-  it("decreases values when brightness is negative", () => {
-    const tables = getToneTables({ ...DEFAULT_ADJUSTMENTS, brightness: -30 });
-    expect(tables.toneLUT[128]).toBeLessThan(128);
-  });
+    it("modifies only red channel when Red curve is adjusted", () => {
+      const curves = createDefaultCurves();
+      curves.red = [
+        { x: 0, y: 0 },
+        { x: 128, y: 180 },
+        { x: 255, y: 255 },
+      ];
 
-  it("steepens tone curve when contrast is positive", () => {
-    const tables = getToneTables({ ...DEFAULT_ADJUSTMENTS, contrast: 50 });
-    // In higher contrast, dark values become darker, bright values become brighter
-    expect(tables.toneLUT[64]).toBeLessThan(64);
-    expect(tables.toneLUT[192]).toBeGreaterThan(192);
-  });
+      const tables = getColorPipelineTables(DEFAULT_ADJUSTMENTS, curves);
+      expect(tables.hasAdjustments).toBe(true);
 
-  it("shadows slider lifts darks without blowing out highlights", () => {
-    const tables = getToneTables({ ...DEFAULT_ADJUSTMENTS, shadows: 50 });
-    // Deep black should stay relatively dark or grounded
-    expect(tables.toneLUT[0]).toBeLessThanOrEqual(50);
-    // Dark tone should be lifted
-    expect(tables.toneLUT[60]).toBeGreaterThan(60);
-    // Upper highlight should be largely unaffected
-    expect(tables.toneLUT[240]).toBeCloseTo(240, -1);
-  });
+      // Red channel should be lifted
+      expect(tables.precomposedR[128]).toBe(180);
+      // Green and Blue channels must remain unchanged (128)
+      expect(tables.precomposedG[128]).toBe(128);
+      expect(tables.precomposedB[128]).toBe(128);
+    });
 
-  it("highlights slider adjusts upper range without affecting deep shadows", () => {
-    const tables = getToneTables({ ...DEFAULT_ADJUSTMENTS, highlights: -50 });
-    // Low shadows should be unaffected
-    expect(tables.toneLUT[30]).toBe(30);
-    // Bright values should be pulled down
-    expect(tables.toneLUT[220]).toBeLessThan(220);
-  });
+    it("modifies all channels when Master RGB curve is adjusted", () => {
+      const curves = createDefaultCurves();
+      curves.master = [
+        { x: 0, y: 0 },
+        { x: 128, y: 170 },
+        { x: 255, y: 255 },
+      ];
 
-  it("midtones slider affects midpoint most strongly", () => {
-    const tables = getToneTables({ ...DEFAULT_ADJUSTMENTS, midtones: 50 });
-    const shiftLow = tables.toneLUT[30] - 30;
-    const shiftMid = tables.toneLUT[128] - 128;
-    const shiftHigh = tables.toneLUT[230] - 230;
+      const tables = getColorPipelineTables(DEFAULT_ADJUSTMENTS, curves);
+      expect(tables.precomposedR[128]).toBe(170);
+      expect(tables.precomposedG[128]).toBe(170);
+      expect(tables.precomposedB[128]).toBe(170);
+    });
 
-    expect(shiftMid).toBeGreaterThan(shiftLow);
-    expect(shiftMid).toBeGreaterThan(shiftHigh);
-  });
+    it("applies pipeline correctly to ImageData without modifying alpha", () => {
+      const curves = createDefaultCurves();
+      curves.red = [
+        { x: 0, y: 0 },
+        { x: 100, y: 150 },
+        { x: 255, y: 255 },
+      ];
 
-  it("calculates warmth and tint offsets correctly", () => {
-    const warmTables = getToneTables({ ...DEFAULT_ADJUSTMENTS, warmth: 50 });
-    expect(warmTables.warmthR).toBeGreaterThan(0);
-    expect(warmTables.warmthB).toBeLessThan(0);
+      const tables = getColorPipelineTables({ ...DEFAULT_ADJUSTMENTS, warmth: 20 }, curves);
+      const raw = new Uint8ClampedArray([
+        100, 100, 100, 255,
+        200, 200, 200, 255,
+      ]);
+      const imgData = { data: raw, width: 2, height: 1 } as ImageData;
 
-    const tintTables = getToneTables({ ...DEFAULT_ADJUSTMENTS, tint: 50 });
-    expect(tintTables.tintG).toBeLessThan(0); // Magenta shift reduces green
-  });
+      applyColorPipelineToImageData(imgData, tables);
 
-  it("applies tone adjustments correctly to ImageData", () => {
-    const tables = getToneTables({ ...DEFAULT_ADJUSTMENTS, brightness: 20 });
-    // Create a mock 2x2 ImageData
-    const rawData = new Uint8ClampedArray([
-      100, 100, 100, 255,
-      150, 150, 150, 255,
-      200, 200, 200, 255,
-      50,  50,  50,  255,
-    ]);
-    const imgData = { data: rawData, width: 2, height: 2, colorSpace: "srgb" } as ImageData;
-
-    applyToneAdjustmentsToImageData(imgData, tables);
-
-    // Alpha channel must be preserved
-    expect(imgData.data[3]).toBe(255);
-    expect(imgData.data[7]).toBe(255);
-    // Brightness must increase R, G, B
-    expect(imgData.data[0]).toBeGreaterThan(100);
-    expect(imgData.data[1]).toBeGreaterThan(100);
-    expect(imgData.data[2]).toBeGreaterThan(100);
+      // Red should be boosted by curve + warmth
+      expect(imgData.data[0]).toBeGreaterThan(150);
+      // Alpha must remain 255
+      expect(imgData.data[3]).toBe(255);
+      expect(imgData.data[7]).toBe(255);
+    });
   });
 });

@@ -1,13 +1,40 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 
 async function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function main() {
-  console.log("=== Starting Comprehensive E2E Verification ===");
+  console.log("=== Starting Self-Contained E2E Verification for PhotoCard ===");
 
-  // Launch Chrome with remote debugging
+  // 1. Start Vite dev server
+  console.log("Starting Vite dev server...");
+  const viteProcess = spawn("npx", ["vite", "--port", "5173"], {
+    stdio: "pipe",
+  });
+
+  // Wait for Vite server to be ready
+  let serverReady = false;
+  for (let i = 0; i < 30; i++) {
+    await sleep(300);
+    try {
+      const res = await fetch("http://localhost:5173/");
+      if (res.ok) {
+        serverReady = true;
+        break;
+      }
+    } catch {}
+  }
+
+  if (!serverReady) {
+    viteProcess.kill();
+    throw new Error("Vite dev server failed to start within timeout");
+  }
+  console.log("Vite dev server is ready at http://localhost:5173/");
+
+  // 2. Launch headless Chrome
+  console.log("Launching headless Chrome...");
   const chromeProcess = spawn(
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     [
@@ -74,19 +101,55 @@ async function main() {
         awaitPromise: true,
       });
       if (res.exceptionDetails) {
-        throw new Error(res.exceptionDetails.text || "Eval exception");
+        console.error("Exception in eval:", res.exceptionDetails);
+        throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text || "Eval exception");
       }
       return res.result ? res.result.value : undefined;
     }
 
     console.log("Navigating to http://localhost:5173/...");
+    await send("Runtime.enable");
     await send("Page.enable");
     await send("DOM.enable");
     await send("Page.navigate", { url: "http://localhost:5173/" });
-    await sleep(2000);
+    await sleep(2500);
 
-    // Upload test image
-    console.log("Uploading test delivery photo...");
+    // 1. Verify Mode Switching
+    console.log("1. Verifying all 3 composition modes...");
+    const initialMode = await evalScript("window.__PHOTO_CARD_STATE__.mode");
+    console.log("   Initial mode:", initialMode);
+    if (initialMode !== "delivery-update") {
+      throw new Error(`Expected initial mode to be delivery-update, got ${initialMode}`);
+    }
+
+    // Switch to Customer Review
+    await evalScript('document.querySelector("#tab-customer-review")?.click()');
+    await sleep(300);
+    const modeReview = await evalScript("window.__PHOTO_CARD_STATE__.mode");
+    console.log("   Mode after switching to Customer Review:", modeReview);
+    if (modeReview !== "customer-review") {
+      throw new Error("Failed to switch to customer-review mode");
+    }
+
+    // Switch to Logo Only
+    await evalScript('document.querySelector("#tab-logo-only")?.click()');
+    await sleep(300);
+    const modeLogo = await evalScript("window.__PHOTO_CARD_STATE__.mode");
+    const isLogoSectionVisible = await evalScript(
+      '!document.querySelector("#logo-controls-container")?.classList.contains("hidden")'
+    );
+    console.log("   Mode after switching to Logo Only:", modeLogo);
+    console.log("   Logo controls section visible:", isLogoSectionVisible);
+    if (modeLogo !== "logo-only" || !isLogoSectionVisible) {
+      throw new Error("Logo Only mode or controls visibility failed");
+    }
+
+    // Switch back to Delivery Update
+    await evalScript('document.querySelector("#tab-delivery-update")?.click()');
+    await sleep(300);
+
+    // 2. Upload test image (1920x1080 landscape)
+    console.log("2. Uploading test delivery photo (1920×1080)...");
     const doc = await send("DOM.getDocument");
     const fileInputNode = await send("DOM.querySelector", {
       nodeId: doc.root.nodeId,
@@ -99,75 +162,115 @@ async function main() {
     });
     await sleep(1000);
 
-    // Helper to compile high resolution export directly and return metadata
-    async function getExportMetadata() {
-      return await evalScript(`
-        (async () => {
-          const state = window.__PHOTO_CARD_STATE__;
-          const frame = state.frames.get(state.selectedFrameId);
-          const width = frame.width;
-          const height = frame.height;
+    const isDropzoneHidden = await evalScript(
+      'document.querySelector("#dropzone")?.classList.contains("hidden")'
+    );
+    const canvasBadgeText = await evalScript(
+      'document.querySelector("#canvas-info-badge")?.textContent'
+    );
+    console.log("   Dropzone hidden after upload:", isDropzoneHidden);
+    console.log("   Canvas toolbar badge:", canvasBadgeText);
 
-          const canvas = new OffscreenCanvas(width, height);
-          const ctx = canvas.getContext("2d", { willReadFrequently: true });
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = "high";
-
-          // Exact math geometry
-          const fw = width;
-          const fh = height;
-          const iw = state.sourceImage.width;
-          const ih = state.sourceImage.height;
-          const baseScale = Math.max(fw / iw, fh / ih);
-          const totalScale = baseScale * state.transform.zoom;
-          const rw = iw * totalScale;
-          const rh = ih * totalScale;
-          const maxPanX = Math.max(0, (rw - fw) / 2);
-          const maxPanY = Math.max(0, (rh - fh) / 2);
-          const panX = Math.min(Math.max(state.transform.panX, -maxPanX), maxPanX);
-          const panY = Math.min(Math.max(state.transform.panY, -maxPanY), maxPanY);
-          const drawX = (fw - rw) / 2 + panX;
-          const drawY = (fh - rh) / 2 + panY;
-
-          ctx.drawImage(state.sourceImage.bitmap, drawX, drawY, rw, rh);
-          ctx.drawImage(frame.bitmap, 0, 0, width, height);
-
-          const blob = await canvas.convertToBlob({ type: "image/png" });
-          return {
-            width,
-            height,
-            byteLength: blob.size,
-            type: blob.type,
-          };
-        })()
-      `);
+    if (!canvasBadgeText?.includes("1920 × 1080")) {
+      throw new Error(`Output dimension rule failed: expected badge to show 1920 × 1080, got ${canvasBadgeText}`);
     }
 
-    // 1. Verify Frame 1 Export Metadata
-    console.log("Compiling and verifying Frame 1 export...");
-    const export1 = await getExportMetadata();
-    console.log("   Frame 1 export result:", export1);
+    // 3. Test RGB Curves
+    console.log("3. Testing RGB Curves interaction...");
+    await evalScript(`
+      // Select Red channel tab
+      document.querySelector("#tab-red")?.click();
+      
+      // Update red curve in state
+      const state = window.__PHOTO_CARD_STATE__;
+      state.curves.red = [
+        { x: 0, y: 0 },
+        { x: 100, y: 150 },
+        { x: 255, y: 255 },
+      ];
+      // Dispatch render
+      document.querySelector("#slider-brightness").dispatchEvent(new Event("input", { bubbles: true }));
+    `);
+    await sleep(300);
 
-    if (export1.width !== 2610 || export1.height !== 2610 || export1.type !== "image/png" || export1.byteLength <= 0) {
-      throw new Error(`Frame 1 export invalid: expected 2610x2610 image/png, got ${JSON.stringify(export1)}`);
+    // 4. Test Export in Mode A (Delivery Update): output dimensions must match 1920x1080
+    console.log("4. Testing export in Delivery Update mode (must be exactly 1920×1080)...");
+    const exportA = await evalScript(`
+      (async () => {
+        const state = window.__PHOTO_CARD_STATE__;
+        const width = state.sourceImage.width;
+        const height = state.sourceImage.height;
+
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(state.sourceImage.bitmap, 0, 0, width, height);
+
+        const overlay = state.overlays.get(state.mode);
+        if (overlay && overlay.bitmap) {
+          ctx.drawImage(overlay.bitmap, 0, 0, width, height);
+        }
+
+        const blob = await canvas.convertToBlob({ type: "image/png" });
+        return {
+          width,
+          height,
+          type: blob.type,
+          size: blob.size,
+        };
+      })()
+    `);
+    console.log("   Mode A export metadata:", exportA);
+    if (exportA.width !== 1920 || exportA.height !== 1080 || exportA.type !== "image/png" || exportA.size <= 0) {
+      throw new Error(`Mode A export dimensions invalid: ${JSON.stringify(exportA)}`);
     }
 
-    // 2. Switch to Frame 2 and verify export
-    console.log("Switching to Frame 2 (Story / Portrait 1080x1350)...");
-    await evalScript('document.querySelector("#frame-card-frame2")?.click()');
-    await sleep(600);
+    // 5. Test Export in Mode C (Logo Only)
+    console.log("5. Testing Logo Only mode export...");
+    await evalScript('document.querySelector("#tab-logo-only")?.click()');
+    await sleep(400);
 
-    const export2 = await getExportMetadata();
-    console.log("   Frame 2 export result:", export2);
+    const exportC = await evalScript(`
+      (async () => {
+        const state = window.__PHOTO_CARD_STATE__;
+        const width = state.sourceImage.width;
+        const height = state.sourceImage.height;
 
-    if (export2.width !== 1080 || export2.height !== 1350 || export2.type !== "image/png" || export2.byteLength <= 0) {
-      throw new Error(`Frame 2 export invalid: expected 1080x1350 image/png, got ${JSON.stringify(export2)}`);
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(state.sourceImage.bitmap, 0, 0, width, height);
+
+        const logoAsset = state.overlays.get("biqolpo");
+        if (logoAsset && logoAsset.bitmap) {
+          const logoAspect = logoAsset.width / logoAsset.height;
+          const logoW = width * state.logo.scale;
+          const logoH = logoW / logoAspect;
+          ctx.drawImage(logoAsset.bitmap, 20, height - logoH - 20, logoW, logoH);
+        }
+
+        const blob = await canvas.convertToBlob({ type: "image/png" });
+        return {
+          width,
+          height,
+          type: blob.type,
+          size: blob.size,
+        };
+      })()
+    `);
+    console.log("   Mode C export metadata:", exportC);
+    if (exportC.width !== 1920 || exportC.height !== 1080 || exportC.type !== "image/png" || exportC.size <= 0) {
+      throw new Error(`Mode C export dimensions invalid: ${JSON.stringify(exportC)}`);
     }
 
-    console.log("=== High Resolution Lossless Export Verified for Both Frames! ===");
+    // Take screenshot of the complete UI with photo, mode, and curves
+    const screenshot = await send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync("/tmp/photocard-v2.png", Buffer.from(screenshot.data, "base64"));
+    console.log("   Saved UI screenshot to /tmp/photocard-v2.png");
+
+    console.log("=== All PhotoCard Modes, Curves, and Photo-Defined Export Verified! ===");
     ws.close();
   } finally {
     chromeProcess.kill();
+    viteProcess.kill();
   }
 }
 

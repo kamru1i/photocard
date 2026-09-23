@@ -1,6 +1,7 @@
-import type { CoverGeometry, EditorState } from "../types/index.ts";
-import { calculateCoverGeometry, calculatePreviewBackingDimensions } from "./geometry.ts";
-import { applyToneAdjustmentsToImageData, getToneTables } from "./lut.ts";
+import type { EditorState, PhotoGeometry } from "../types/index.ts";
+import { calculatePhotoGeometry, calculatePreviewBackingDimensions } from "./geometry.ts";
+import { applyColorPipelineToImageData, getColorPipelineTables } from "../image/lut.ts";
+import { renderOverlay } from "./overlay-renderer.ts";
 
 export interface RenderContext {
   previewCanvas: HTMLCanvasElement;
@@ -34,26 +35,24 @@ export class RenderScheduler {
 
 /**
  * Renders the interactive preview canvas with high performance and DPR awareness.
+ * The photo aspect ratio defines the canvas shape.
  */
-export function renderPreview(state: EditorState, ctxRef: RenderContext): CoverGeometry | null {
+export function renderPreview(state: EditorState, ctxRef: RenderContext): PhotoGeometry | null {
   const { previewCanvas, containerElement } = ctxRef;
   const ctx = previewCanvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
 
-  const frame = state.frames.get(state.selectedFrameId);
-  if (!frame || !frame.loaded || !frame.bitmap) {
-    // If no frame loaded, clear canvas
-    ctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-    return null;
-  }
-
   const containerRect = containerElement.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
 
-  // Calculate responsive dimensions preserving frame aspect ratio
+  // Use uploaded photo dimensions if available; otherwise standard default
+  const sourceW = state.sourceImage ? state.sourceImage.width : 1080;
+  const sourceH = state.sourceImage ? state.sourceImage.height : 1080;
+
+  // Calculate responsive dimensions preserving photo aspect ratio
   const dims = calculatePreviewBackingDimensions(
-    frame.width,
-    frame.height,
+    sourceW,
+    sourceH,
     containerRect.width,
     containerRect.height,
     dpr
@@ -74,71 +73,61 @@ export function renderPreview(state: EditorState, ctxRef: RenderContext): CoverG
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  // Scale factor from native frame space to preview canvas backing space
-  const previewScale = dims.width / frame.width;
+  let geometry: PhotoGeometry | null = null;
 
-  let geometry: CoverGeometry | null = null;
-
-  // If a source photo is loaded, draw it under the frame
   if (state.sourceImage && state.sourceImage.bitmap) {
-    geometry = calculateCoverGeometry(
-      frame.width,
-      frame.height,
+    geometry = calculatePhotoGeometry(
       state.sourceImage.width,
       state.sourceImage.height,
       state.transform
     );
 
-    // Map frame-space geometry to preview canvas coordinates
+    // Scale factor from original photo coordinates to preview canvas backing resolution
+    const previewScale = dims.width / geometry.outputWidth;
+
     const pDrawX = geometry.drawX * previewScale;
     const pDrawY = geometry.drawY * previewScale;
     const pWidth = geometry.renderedWidth * previewScale;
     const pHeight = geometry.renderedHeight * previewScale;
 
-    // Draw the underlying photo
+    // Draw the photo
     ctx.drawImage(state.sourceImage.bitmap, pDrawX, pDrawY, pWidth, pHeight);
 
-    // Apply photographic tone & color adjustments to the photo layer ONLY
-    const tables = getToneTables(state.adjustments);
+    // Apply photographic adjustments & RGB curves to the photo layer ONLY
+    const tables = getColorPipelineTables(state.adjustments, state.curves);
     if (tables.hasAdjustments) {
       const imageData = ctx.getImageData(0, 0, dims.width, dims.height);
-      applyToneAdjustmentsToImageData(imageData, tables);
+      applyColorPipelineToImageData(imageData, tables);
       ctx.putImageData(imageData, 0, 0);
     }
   } else {
     // Subtle backdrop placeholder pattern if no image yet
-    ctx.fillStyle = "#111827";
+    ctx.fillStyle = "#0f172a";
     ctx.fillRect(0, 0, dims.width, dims.height);
   }
 
-  // Draw the selected frame overlay on top — preserving 100% original frame alpha and branding
-  ctx.drawImage(frame.bitmap, 0, 0, dims.width, dims.height);
+  // Draw overlay (frame or logo) strictly on top without color modification
+  renderOverlay(ctx, state, dims.width, dims.height);
 
   return geometry;
 }
 
 /**
- * Compiles and exports the composite image directly at the selected frame's native resolution.
- * Completely separate from the preview canvas. Never upscales preview pixels.
+ * Compiles and exports the composite image directly at the uploaded photo's original pixel dimensions.
+ * The uploaded photograph defines the final output canvas size.
  */
 export async function compileHighResolutionExport(
   state: EditorState,
   onProgress?: (msg: string) => void
 ): Promise<Blob> {
-  const frame = state.frames.get(state.selectedFrameId);
-  if (!frame || !frame.loaded || !frame.bitmap) {
-    throw new Error("Cannot export: selected frame asset is not loaded.");
-  }
-
   if (!state.sourceImage || !state.sourceImage.bitmap) {
-    throw new Error("Cannot export: please upload a delivery photo first.");
+    throw new Error("Cannot export: please upload a photograph first.");
   }
 
-  onProgress?.("Initializing native compiler canvas...");
+  const width = state.sourceImage.width;
+  const height = state.sourceImage.height;
 
-  // Use OffscreenCanvas if supported, otherwise create an unattached HTMLCanvasElement
-  const width = frame.width;
-  const height = frame.height;
+  onProgress?.(`Initializing compiler canvas (${width} × ${height} px)...`);
 
   let canvas: HTMLCanvasElement | OffscreenCanvas;
   let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
@@ -157,25 +146,18 @@ export async function compileHighResolutionExport(
     throw new Error("Failed to initialize canvas 2D rendering context.");
   }
 
-  // Configure high-quality smoothing
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  onProgress?.("Rendering source image at native resolution...");
+  onProgress?.("Rendering master photo at full resolution...");
 
-  // 1. Calculate the exact frame-space geometry
-  const geometry = calculateCoverGeometry(
-    frame.width,
-    frame.height,
-    state.sourceImage.width,
-    state.sourceImage.height,
-    state.transform
-  );
+  // 1. Calculate photo geometry
+  const geometry = calculatePhotoGeometry(width, height, state.transform);
 
   // 2. Clear canvas
   ctx.clearRect(0, 0, width, height);
 
-  // 3. Draw original master photo at exact frame coordinates
+  // 3. Draw original master photo at full resolution
   ctx.drawImage(
     state.sourceImage.bitmap,
     geometry.drawX,
@@ -184,19 +166,19 @@ export async function compileHighResolutionExport(
     geometry.renderedHeight
   );
 
-  // 4. Apply deterministic photographic adjustments to the photo layer ONLY
-  const tables = getToneTables(state.adjustments);
+  // 4. Apply deterministic color & curve adjustments to photo layer ONLY
+  const tables = getColorPipelineTables(state.adjustments, state.curves);
   if (tables.hasAdjustments) {
-    onProgress?.("Applying photographic adjustments...");
+    onProgress?.("Applying color and curve enhancements...");
     const imageData = ctx.getImageData(0, 0, width, height);
-    applyToneAdjustmentsToImageData(imageData, tables);
+    applyColorPipelineToImageData(imageData, tables);
     ctx.putImageData(imageData, 0, 0);
   }
 
-  onProgress?.("Compositing transparent overlay frame...");
+  onProgress?.("Compositing branding overlay layer...");
 
-  // 5. Draw the selected frame at exact native 1:1 resolution on top
-  ctx.drawImage(frame.bitmap, 0, 0, width, height);
+  // 5. Render overlay frame or logo on top
+  renderOverlay(ctx, state, width, height);
 
   onProgress?.("Encoding lossless PNG...");
 
@@ -218,7 +200,7 @@ export async function compileHighResolutionExport(
 }
 
 /**
- * Generates formatted filename: delivery-update-YYYYMMDD-HHmmss.png
+ * Generates formatted filename: photocard-YYYYMMDD-HHmmss.png
  */
 export function generateExportFilename(): string {
   const now = new Date();
@@ -229,7 +211,7 @@ export function generateExportFilename(): string {
   const hh = pad(now.getHours());
   const min = pad(now.getMinutes());
   const ss = pad(now.getSeconds());
-  return `delivery-update-${yyyy}${mm}${dd}-${hh}${min}${ss}.png`;
+  return `photocard-${yyyy}${mm}${dd}-${hh}${min}${ss}.png`;
 }
 
 /**
@@ -244,7 +226,6 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   document.body.appendChild(link);
   link.click();
 
-  // Safely cleanup after download initiation
   setTimeout(() => {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);

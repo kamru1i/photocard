@@ -1,6 +1,14 @@
-import type { EditorState, FrameAsset, PhotoAdjustments, SourceImage, TransformState } from "./types/index.ts";
-import { DEFAULT_ADJUSTMENTS, DEFAULT_FRAMES, DEFAULT_TRANSFORM } from "./config/frames.ts";
-import { calculateCoverGeometry } from "./core/geometry.ts";
+import type { AppMode, CurvesState, EditorState, LogoConfig, OverlayAsset, PhotoAdjustments, SourceImage, TransformState } from "./types/index.ts";
+import {
+  createDefaultCurves,
+  DEFAULT_ADJUSTMENTS,
+  DEFAULT_LOGO,
+  DEFAULT_TRANSFORM,
+  LOGO_ASSETS,
+  MODE_ASSETS,
+} from "./config/assets.ts";
+import { calculatePhotoGeometry } from "./core/geometry.ts";
+import { loadOverlayAsset } from "./core/asset-loader.ts";
 import {
   compileHighResolutionExport,
   generateExportFilename,
@@ -10,21 +18,25 @@ import {
 } from "./core/renderer.ts";
 import { CanvasInteraction } from "./ui/canvas-interaction.ts";
 import { ControlsManager } from "./ui/controls.ts";
-import { FrameSelector } from "./ui/frame-selector.ts";
+import { CurvesPanel } from "./ui/curves-panel.ts";
+import { LogoControls } from "./ui/logo-controls.ts";
+import { ModeSelector } from "./ui/mode-selector.ts";
 import { UploadManager } from "./ui/upload.ts";
 
 // Initialize Central Editor State
 const state: EditorState = {
-  selectedFrameId: DEFAULT_FRAMES[0].id,
-  frames: new Map<string, FrameAsset>(),
+  mode: "delivery-update",
   sourceImage: null,
   transform: { ...DEFAULT_TRANSFORM },
   adjustments: { ...DEFAULT_ADJUSTMENTS },
+  curves: createDefaultCurves(),
+  logo: { ...DEFAULT_LOGO },
+  overlays: new Map<string, OverlayAsset>(),
   isExporting: false,
   statusMessage: null,
 };
 
-// Expose state for development/testing inspection
+// Expose state for testing and inspection
 if (typeof window !== "undefined") {
   (window as unknown as { __PHOTO_CARD_STATE__: EditorState }).__PHOTO_CARD_STATE__ = state;
 }
@@ -38,11 +50,13 @@ const canvasToolbar = document.getElementById("canvas-toolbar") as HTMLElement;
 const canvasInfoBadge = document.getElementById("canvas-info-badge") as HTMLElement;
 const btnReplacePhoto = document.getElementById("btn-replace-photo") as HTMLButtonElement;
 const btnRemovePhoto = document.getElementById("btn-remove-photo") as HTMLButtonElement;
-const frameSelectorContainer = document.getElementById("frame-selector-container") as HTMLElement;
+const modeSelectorContainer = document.getElementById("mode-selector-container") as HTMLElement;
+const logoControlsContainer = document.getElementById("logo-controls-container") as HTMLElement;
+const curvesContainer = document.getElementById("curves-container") as HTMLElement;
 const controlsContainer = document.getElementById("controls-container") as HTMLElement;
 const toastContainer = document.getElementById("toast-container") as HTMLElement;
 
-// Toast Notification Manager
+// Toast Notifications
 function showToast(text: string, type: "info" | "success" | "error" = "info", duration = 4000): void {
   const toast = document.createElement("div");
   toast.className = `toast ${type}`;
@@ -60,7 +74,7 @@ function showToast(text: string, type: "info" | "success" | "error" = "info", du
   }, duration);
 }
 
-// Render Scheduler
+// Central Render Scheduler
 const scheduler = new RenderScheduler((_token) => {
   renderPreview(state, {
     previewCanvas,
@@ -68,10 +82,77 @@ const scheduler = new RenderScheduler((_token) => {
   });
 });
 
-// Controls Manager Instance Reference
-let controlsManager: ControlsManager;
+// Asynchronously preload all template & logo overlay assets
+async function preloadOverlays(): Promise<void> {
+  const loads = [
+    loadOverlayAsset(
+      MODE_ASSETS["delivery-update"].id,
+      MODE_ASSETS["delivery-update"].name,
+      MODE_ASSETS["delivery-update"].url,
+      MODE_ASSETS["delivery-update"].fallbackUrl
+    ),
+    loadOverlayAsset(
+      MODE_ASSETS["customer-review"].id,
+      MODE_ASSETS["customer-review"].name,
+      MODE_ASSETS["customer-review"].url,
+      MODE_ASSETS["customer-review"].fallbackUrl
+    ),
+    loadOverlayAsset(
+      LOGO_ASSETS.default.id,
+      LOGO_ASSETS.default.name,
+      LOGO_ASSETS.default.url
+    ),
+    loadOverlayAsset(
+      LOGO_ASSETS.white.id,
+      LOGO_ASSETS.white.name,
+      LOGO_ASSETS.white.url
+    ),
+  ];
 
-// Canvas Direct Manipulation (Pointer Events)
+  const results = await Promise.allSettled(loads);
+  results.forEach((res) => {
+    if (res.status === "fulfilled") {
+      state.overlays.set(res.value.id, res.value);
+    }
+  });
+
+  scheduler.requestRender();
+}
+preloadOverlays();
+
+// Mode Selector
+new ModeSelector({
+  containerElement: modeSelectorContainer,
+  initialMode: state.mode,
+  onModeChange: (newMode: AppMode) => {
+    state.mode = newMode;
+    logoControls.setVisible(newMode === "logo-only");
+    updateUIState();
+    scheduler.requestRender();
+  },
+});
+
+// Logo Controls (Visible in Logo Only mode)
+const logoControls = new LogoControls({
+  containerElement: logoControlsContainer,
+  initialConfig: state.logo,
+  onLogoChange: (newLogo: LogoConfig) => {
+    state.logo = newLogo;
+    scheduler.requestRender();
+  },
+});
+
+// Curves Panel (Interactive RGB Curve editor)
+const curvesPanel = new CurvesPanel({
+  containerElement: curvesContainer,
+  initialCurves: state.curves,
+  onCurvesChange: (newCurves: CurvesState) => {
+    state.curves = newCurves;
+    scheduler.requestRender();
+  },
+});
+
+// Canvas Interaction (Pointer dragging & wheel zooming)
 new CanvasInteraction({
   canvas: previewCanvas,
   getState: () => state,
@@ -84,8 +165,8 @@ new CanvasInteraction({
   },
 });
 
-// Controls Panel
-controlsManager = new ControlsManager({
+// Photo Adjustments & Export Controls Panel
+const controlsManager = new ControlsManager({
   containerElement: controlsContainer,
   initialAdjustments: state.adjustments,
   initialTransform: state.transform,
@@ -96,12 +177,8 @@ controlsManager = new ControlsManager({
   onZoomChange: (newZoom: number) => {
     state.transform.zoom = newZoom;
 
-    // Recalculate pan constraints with new zoom and clamp pan
-    const activeFrame = state.frames.get(state.selectedFrameId);
-    if (activeFrame && state.sourceImage) {
-      const geo = calculateCoverGeometry(
-        activeFrame.width,
-        activeFrame.height,
+    if (state.sourceImage) {
+      const geo = calculatePhotoGeometry(
         state.sourceImage.width,
         state.sourceImage.height,
         state.transform
@@ -115,52 +192,23 @@ controlsManager = new ControlsManager({
   onReset: () => {
     state.transform = { ...DEFAULT_TRANSFORM };
     state.adjustments = { ...DEFAULT_ADJUSTMENTS };
+    state.curves = createDefaultCurves();
+    curvesPanel.setCurves(state.curves);
+    logoControls.reset();
     scheduler.requestRender();
-    showToast("Adjustments and composition reset", "info", 2000);
+    showToast("Adjustments, curves, and composition reset", "info", 2000);
   },
   onExport: async () => {
     await handleExport();
   },
 });
 
-// Frame Selector Component
-const frameSelector = new FrameSelector({
-  containerElement: frameSelectorContainer,
-  initialConfigs: DEFAULT_FRAMES,
-  selectedFrameId: state.selectedFrameId,
-  onFrameSelected: (frame: FrameAsset) => {
-    state.selectedFrameId = frame.id;
-    state.frames.set(frame.id, frame);
-
-    // Recompute pan bounds for the newly selected frame
-    if (state.sourceImage) {
-      const geo = calculateCoverGeometry(
-        frame.width,
-        frame.height,
-        state.sourceImage.width,
-        state.sourceImage.height,
-        state.transform
-      );
-      state.transform.panX = geo.clampedPanX;
-      state.transform.panY = geo.clampedPanY;
-    }
-
-    updateUIState();
-    scheduler.requestRender();
-  },
-  onError: (error: string) => {
-    showToast(error, "error", 6000);
-  },
-});
-
-// Upload Manager (Drag-and-Drop, File Picker, Clipboard Paste)
+// Upload Manager
 const uploadManager = new UploadManager({
   dropzoneElement: dropzone,
   fileInputElement: fileInput,
   onImageLoaded: (image: SourceImage) => {
     state.sourceImage = image;
-
-    // Reset transform to centered cover composition
     state.transform = { ...DEFAULT_TRANSFORM };
     controlsManager.setZoom(1.0);
 
@@ -173,12 +221,10 @@ const uploadManager = new UploadManager({
   },
 });
 
-// "Change Photo" action
 btnReplacePhoto.addEventListener("click", () => {
   fileInput.click();
 });
 
-// "Remove Photo" action
 btnRemovePhoto.addEventListener("click", () => {
   uploadManager.removeImage();
   state.sourceImage = null;
@@ -190,15 +236,19 @@ btnRemovePhoto.addEventListener("click", () => {
   showToast("Photo removed", "info", 2000);
 });
 
-// Updates toolbar and download button state
 function updateUIState(): void {
-  const activeFrame = state.frames.get(state.selectedFrameId);
   const hasImage = Boolean(state.sourceImage && state.sourceImage.bitmap);
 
-  if (hasImage && activeFrame && activeFrame.loaded) {
+  if (hasImage && state.sourceImage) {
     dropzone.classList.add("hidden");
     canvasToolbar.classList.remove("hidden");
-    canvasInfoBadge.textContent = `${activeFrame.width} × ${activeFrame.height} px • ${activeFrame.name}`;
+    const modeName =
+      state.mode === "delivery-update"
+        ? "Delivery Update"
+        : state.mode === "customer-review"
+        ? "Customer Review"
+        : "Logo Only";
+    canvasInfoBadge.textContent = `${state.sourceImage.width} × ${state.sourceImage.height} px • ${modeName}`;
   } else {
     dropzone.classList.remove("hidden");
     canvasToolbar.classList.add("hidden");
@@ -206,21 +256,15 @@ function updateUIState(): void {
 
   controlsManager.updateExportState(
     hasImage,
-    activeFrame?.width,
-    activeFrame?.height,
+    state.sourceImage?.width,
+    state.sourceImage?.height,
     state.isExporting
   );
 }
 
-// Export Execution Handler
+// High-Resolution Export Handler
 async function handleExport(): Promise<void> {
   if (state.isExporting) return;
-
-  const activeFrame = state.frames.get(state.selectedFrameId);
-  if (!activeFrame || !activeFrame.loaded) {
-    showToast("Active frame is not ready for export", "error");
-    return;
-  }
 
   if (!state.sourceImage) {
     showToast("Please upload a photo before exporting", "error");
@@ -231,13 +275,13 @@ async function handleExport(): Promise<void> {
     state.isExporting = true;
     updateUIState();
 
-    showToast("Compositing native resolution delivery card...", "info", 2000);
+    showToast(`Exporting at native resolution (${state.sourceImage.width} × ${state.sourceImage.height} px)...`, "info", 2000);
 
     const blob = await compileHighResolutionExport(state);
     const filename = generateExportFilename();
     triggerBlobDownload(blob, filename);
 
-    showToast(`Exported "${filename}" (${activeFrame.width} × ${activeFrame.height} px)`, "success", 4000);
+    showToast(`Exported "${filename}" (${state.sourceImage.width} × ${state.sourceImage.height} px)`, "success", 4000);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Export failed";
     showToast(`Export error: ${msg}`, "error", 6000);
@@ -247,14 +291,8 @@ async function handleExport(): Promise<void> {
   }
 }
 
-// Window resize listener with ResizeObserver for ultra-responsive layout
+// Window resize listener
 const resizeObserver = new ResizeObserver(() => {
   scheduler.requestRender();
 });
 resizeObserver.observe(previewWrapper);
-
-// Keep frame map synchronized with FrameSelector
-setInterval(() => {
-  const all = frameSelector.getAllFrames();
-  all.forEach((v, k) => state.frames.set(k, v));
-}, 1000);

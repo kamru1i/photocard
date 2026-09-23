@@ -1,6 +1,6 @@
-import type { CoverGeometry, EditorState, TransformState } from "../types/index.ts";
-import { calculateCoverGeometry, screenDeltaToFrameDelta } from "../core/geometry.ts";
-import { ZOOM_MAX, ZOOM_MIN } from "../config/frames.ts";
+import type { EditorState, PhotoGeometry, TransformState } from "../types/index.ts";
+import { calculatePhotoGeometry, screenDeltaToOutputDelta } from "../core/geometry.ts";
+import { ZOOM_MAX, ZOOM_MIN } from "../config/assets.ts";
 
 export interface CanvasInteractionOptions {
   canvas: HTMLCanvasElement;
@@ -30,7 +30,6 @@ export class CanvasInteraction {
   }
 
   private bindEvents(): void {
-    // Prevent default browser touch gestures on canvas
     this.canvas.style.touchAction = "none";
 
     this.canvas.addEventListener("pointerdown", this.handlePointerDown);
@@ -52,7 +51,6 @@ export class CanvasInteraction {
     const state = this.getState();
     if (!state.sourceImage) return;
 
-    // Only handle primary pointer (or single touch)
     if (this.isDragging) return;
 
     this.isDragging = true;
@@ -62,9 +60,7 @@ export class CanvasInteraction {
 
     try {
       this.canvas.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore if setPointerCapture fails
-    }
+    } catch {}
 
     this.canvas.style.cursor = "grabbing";
     e.preventDefault();
@@ -74,8 +70,7 @@ export class CanvasInteraction {
     if (!this.isDragging || e.pointerId !== this.activePointerId) return;
 
     const state = this.getState();
-    const frame = state.frames.get(state.selectedFrameId);
-    if (!state.sourceImage || !frame || !frame.loaded) return;
+    if (!state.sourceImage) return;
 
     const deltaX = e.clientX - this.lastClientX;
     const deltaY = e.clientY - this.lastClientY;
@@ -86,23 +81,20 @@ export class CanvasInteraction {
     const canvasRect = this.canvas.getBoundingClientRect();
     if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
 
-    // Convert CSS pixel drag to frame-space movement
-    const { deltaFrameX, deltaFrameY } = screenDeltaToFrameDelta(
+    // Convert CSS pixel drag to output photo coordinates
+    const { deltaOutputX, deltaOutputY } = screenDeltaToOutputDelta(
       deltaX,
       deltaY,
       canvasRect.width,
       canvasRect.height,
-      frame.width,
-      frame.height
+      state.sourceImage.width,
+      state.sourceImage.height
     );
 
-    // Calculate updated clamped pan
-    const proposedPanX = state.transform.panX + deltaFrameX;
-    const proposedPanY = state.transform.panY + deltaFrameY;
+    const proposedPanX = state.transform.panX + deltaOutputX;
+    const proposedPanY = state.transform.panY + deltaOutputY;
 
-    const geo: CoverGeometry = calculateCoverGeometry(
-      frame.width,
-      frame.height,
+    const geo: PhotoGeometry = calculatePhotoGeometry(
       state.sourceImage.width,
       state.sourceImage.height,
       {
@@ -139,9 +131,7 @@ export class CanvasInteraction {
         if (this.canvas.hasPointerCapture(this.activePointerId)) {
           this.canvas.releasePointerCapture(this.activePointerId);
         }
-      } catch {
-        // Ignored
-      }
+      } catch {}
       this.activePointerId = null;
     }
     this.canvas.style.cursor = "grab";
@@ -149,19 +139,14 @@ export class CanvasInteraction {
 
   private handleWheel = (e: WheelEvent): void => {
     const state = this.getState();
-    const frame = state.frames.get(state.selectedFrameId);
-    if (!state.sourceImage || !frame || !frame.loaded) return;
+    if (!state.sourceImage) return;
 
     e.preventDefault();
 
-    // Smooth zoom delta
     const zoomDelta = -e.deltaY * 0.002;
     const newZoom = Math.min(Math.max(state.transform.zoom + zoomDelta, ZOOM_MIN), ZOOM_MAX);
 
-    // Recompute and clamp pan with the new zoom
-    const geo = calculateCoverGeometry(
-      frame.width,
-      frame.height,
+    const geo = calculatePhotoGeometry(
       state.sourceImage.width,
       state.sourceImage.height,
       {

@@ -1,5 +1,5 @@
 import type { PhotoAdjustments, TransformState } from "../types/index.ts";
-import { DEFAULT_ADJUSTMENTS, DEFAULT_TRANSFORM, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from "../config/frames.ts";
+import { DEFAULT_ADJUSTMENTS, DEFAULT_TRANSFORM, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from "../config/assets.ts";
 
 export interface ControlsOptions {
   containerElement: HTMLElement;

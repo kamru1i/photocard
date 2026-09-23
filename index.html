@@ -1,10 +1,13 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Instant high-resolution client-side delivery update card generator." />
-    <title>PhotoCard — Delivery Update Card Generator</title>
+    <meta
+      name="description"
+      content="Instant high-resolution client-side delivery update card generator."
+    />
+    <title>PhotoCard</title>
     <link rel="stylesheet" href="/src/styles/app.css" />
   </head>
   <body>
@@ -12,7 +15,14 @@
     <header class="app-header">
       <div class="brand-section">
         <div class="brand-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+          >
             <rect x="3" y="3" width="18" height="18" rx="4" />
             <circle cx="8.5" cy="8.5" r="1.5" />
             <polyline points="21 15 16 10 5 21" />
@@ -21,11 +31,14 @@
         <div>
           <h1 class="brand-title">PhotoCard</h1>
         </div>
-        <span class="brand-badge">Delivery Card Studio</span>
+        <span class="brand-badge"> Card Studio</span>
       </div>
 
       <div class="header-status">
-        <div class="status-indicator" title="Fully client-side & origin-clean"></div>
+        <div
+          class="status-indicator"
+          title="Fully client-side & origin-clean"
+        ></div>
         <span>100% Client-Side • Lossless PNG</span>
       </div>
     </header>
@@ -37,18 +50,40 @@
         <div class="preview-wrapper" id="preview-wrapper">
           <!-- Canvas Floating Overlay Toolbar -->
           <div class="canvas-floating-toolbar hidden" id="canvas-toolbar">
-            <span class="canvas-badge" id="canvas-info-badge">2610 × 2610 px</span>
-            <button type="button" class="btn-toolbar" id="btn-replace-photo">Change Photo</button>
-            <button type="button" class="btn-toolbar danger" id="btn-remove-photo">Remove</button>
+            <span class="canvas-badge" id="canvas-info-badge"
+              >2610 × 2610 px</span
+            >
+            <button type="button" class="btn-toolbar" id="btn-replace-photo">
+              Change Photo
+            </button>
+            <button
+              type="button"
+              class="btn-toolbar danger"
+              id="btn-remove-photo"
+            >
+              Remove
+            </button>
           </div>
 
           <!-- Preview Canvas -->
-          <canvas id="preview-canvas" class="preview-canvas" width="800" height="800"></canvas>
+          <canvas
+            id="preview-canvas"
+            class="preview-canvas"
+            width="800"
+            height="800"
+          ></canvas>
 
           <!-- Upload Dropzone (displayed when no image loaded) -->
           <div class="dropzone-overlay" id="dropzone">
             <div class="dropzone-icon">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg
+                width="32"
+                height="32"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <polyline points="17 8 12 3 7 8" />
                 <line x1="12" y1="3" x2="12" y2="15" />
@@ -56,7 +91,8 @@
             </div>
             <h2 class="dropzone-title">Upload Delivery Photo</h2>
             <p class="dropzone-subtitle">
-              Drag and drop delivery photo here, click to browse, or paste with <kbd>Ctrl+V</kbd> / <kbd>Cmd+V</kbd>
+              Drag and drop delivery photo here, click to browse, or paste with
+              <kbd>Ctrl+V</kbd> / <kbd>Cmd+V</kbd>
             </p>
             <div class="dropzone-hints">
               <span>Supports JPG, PNG, WEBP, HEIC</span>
@@ -65,7 +101,12 @@
               <span>•</span>
               <span>Full Master Resolution</span>
             </div>
-            <input type="file" id="file-input" accept="image/*" class="hidden" />
+            <input
+              type="file"
+              id="file-input"
+              accept="image/*"
+              class="hidden"
+            />
           </div>
         </div>
       </section>
@@ -73,10 +114,16 @@
       <!-- Sidebar Controls Area -->
       <aside class="sidebar">
         <div class="sidebar-content">
-          <!-- Frame Selection Section -->
-          <div id="frame-selector-container"></div>
+          <!-- Mode Selection Section -->
+          <div id="mode-selector-container"></div>
 
-          <!-- Controls Section -->
+          <!-- Logo Only Mode Controls -->
+          <div id="logo-controls-container" class="hidden"></div>
+
+          <!-- Interactive RGB Curves Panel -->
+          <div id="curves-container"></div>
+
+          <!-- Photo Adjustments & Export Controls -->
           <div id="controls-container"></div>
         </div>
       </aside>
