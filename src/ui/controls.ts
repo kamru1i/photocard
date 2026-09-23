@@ -47,19 +47,19 @@ export class ControlsManager {
             <span>Composition</span>
             <button type="button" class="btn-text-sm" id="btn-reset-zoom" title="Reset Zoom">Reset</button>
           </div>
-          
+
           <div class="control-group">
             <div class="control-header">
               <label for="slider-zoom" class="control-name">Zoom</label>
               <span class="control-val" id="val-zoom">${this.transform.zoom.toFixed(2)}×</span>
             </div>
-            <input 
-              type="range" 
-              id="slider-zoom" 
-              min="${ZOOM_MIN}" 
-              max="${ZOOM_MAX}" 
-              step="${ZOOM_STEP}" 
-              value="${this.transform.zoom}" 
+            <input
+              type="range"
+              id="slider-zoom"
+              min="${ZOOM_MIN}"
+              max="${ZOOM_MAX}"
+              step="${ZOOM_STEP}"
+              value="${this.transform.zoom}"
               class="range-slider"
               aria-label="Image Zoom"
             />
@@ -113,7 +113,7 @@ export class ControlsManager {
               <polyline points="7 10 12 15 17 10"/>
               <line x1="12" y1="15" x2="12" y2="3"/>
             </svg>
-            <span id="btn-download-text">Download PhotoCard (PNG)</span>
+            <span id="btn-download-text">Download (PNG)</span>
           </button>
         </div>
       </div>
@@ -165,13 +165,13 @@ export class ControlsManager {
             <span id="val-${key}">${displayVal}</span>
           </button>
         </div>
-        <input 
-          type="range" 
-          id="slider-${key}" 
-          min="${min}" 
-          max="${max}" 
-          step="1" 
-          value="${val}" 
+        <input
+          type="range"
+          id="slider-${key}"
+          min="${min}"
+          max="${max}"
+          step="1"
+          value="${val}"
           class="range-slider"
           aria-label="${label}"
         />

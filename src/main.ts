@@ -172,14 +172,18 @@ new CanvasInteraction({
     controlsManager.setZoom(newZoom);
   },
   onLogoFreePositionChange: (pos) => {
-    state.normalLogo.freePosition = pos;
-    logoControls.setFreePosition(pos.xPercent, pos.yPercent, false);
+    if (state.mode === "logo-only") {
+      state.normalLogo.freePosition = pos;
+      logoControls.setFreePosition(pos.xPercent, pos.yPercent, false);
+    } else if (state.mode === "photocard") {
+      state.photocard.logoFreePos = pos;
+    }
     scheduler.requestRender();
   },
-  onBadgePositionChange: (pos) => {
-    state.photocard.badgePosition = pos;
-    state.photocard.logoPlacement = pos;
-    photocardControls.setBadgePosition(pos, false);
+  onReviewFreePositionChange: (pos) => {
+    if (state.mode === "photocard") {
+      state.photocard.reviewFreePos = pos;
+    }
     scheduler.requestRender();
   },
 });

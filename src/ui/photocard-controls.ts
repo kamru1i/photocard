@@ -34,12 +34,32 @@ export class PhotoCardControls {
     this.bindEvents();
   }
 
+  private renderFrameCard(style: (typeof FRAME_STYLES)[number]): string {
+    const isActive = this.settings.frameStyle === style.id;
+    const isMain = style.id === "delivery-update" || style.id === "customer-review";
+    return `
+      <button 
+        type="button" 
+        role="radio" 
+        aria-checked="${isActive ? "true" : "false"}"
+        class="frame-style-card ${isActive ? "active" : ""} ${isMain ? "main-official" : ""}" 
+        data-frame="${style.id}"
+        id="frame-card-${style.id}"
+      >
+        <div class="frame-card-header">
+          <span class="frame-card-radio"></span>
+          <span class="color-dot" style="background-color: ${style.primaryColor};"></span>
+          <span class="frame-card-title">${style.name}</span>
+          ${isMain ? `<span class="badge-official">Official</span>` : ""}
+        </div>
+        <p class="frame-card-desc">${style.description}</p>
+      </button>
+    `;
+  }
+
   private render(): void {
-    const isCustomerReview = this.settings.frameStyle === "customer-review";
-    const isDeliveryFamily =
-      this.settings.frameStyle.startsWith("delivery-") ||
-      this.settings.frameStyle === "delivery-update" ||
-      isCustomerReview;
+    const isCustomerReview = this.settings.frameStyle.startsWith("customer-review");
+    const isFrame = this.settings.frameStyle !== "none";
 
     this.container.innerHTML = `
       <div class="control-section photocard-section" id="photocard-controls-panel">
@@ -52,35 +72,36 @@ export class PhotoCardControls {
         <div class="control-group">
           <label class="control-name">Frame Template</label>
           <div class="frame-style-grid" role="radiogroup" aria-label="Frame Styles">
-            ${FRAME_STYLES.map((style) => {
-              const isActive = this.settings.frameStyle === style.id;
-              const isMain = style.id === "delivery-update" || style.id === "customer-review";
-              return `
-                <button 
-                  type="button" 
-                  role="radio" 
-                  aria-checked="${isActive ? "true" : "false"}"
-                  class="frame-style-card ${isActive ? "active" : ""} ${isMain ? "main-official" : ""}" 
-                  data-frame="${style.id}"
-                  id="frame-card-${style.id}"
-                >
-                  <div class="frame-card-header">
-                    <span class="frame-card-radio"></span>
-                    <span class="frame-card-title">${style.name}</span>
-                    ${isMain ? `<span class="badge-official">Official</span>` : ""}
-                  </div>
-                  <p class="frame-card-desc">${style.description}</p>
-                </button>
-              `;
-            }).join("")}
+            <div class="frame-category-header">Official Formats &amp; Clean</div>
+            ${FRAME_STYLES.filter((s) => s.id === "none" || s.id === "delivery-update" || s.id === "customer-review")
+              .map((s) => this.renderFrameCard(s))
+              .join("")}
+
+            <div class="frame-category-header">Delivery Update Variations</div>
+            ${FRAME_STYLES.filter((s) => s.id.startsWith("delivery-") && s.id !== "delivery-update")
+              .map((s) => this.renderFrameCard(s))
+              .join("")}
+
+            <div class="frame-category-header">Customer Review Variations</div>
+            ${FRAME_STYLES.filter((s) => s.id.startsWith("customer-review-"))
+              .map((s) => this.renderFrameCard(s))
+              .join("")}
+
+            <div class="frame-category-header">Border &amp; Accent Styles</div>
+            ${FRAME_STYLES.filter((s) => s.category === "minimal")
+              .map((s) => this.renderFrameCard(s))
+              .join("")}
           </div>
         </div>
 
-        <!-- Badge Box Placement (Visible for Delivery & Customer Review frames) -->
-        <div class="control-group ${isDeliveryFamily ? "" : "hidden"}" id="badge-placement-group">
+        <!-- Badge Box Placement (Visible for all card frames) -->
+        <div class="control-group ${isFrame ? "" : "hidden"}" id="badge-placement-group">
           <div class="control-header">
             <label class="control-name">Badge Box Placement</label>
-            <span class="control-hint">Drag on photo or click</span>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <span class="control-hint">Drag freely on canvas</span>
+              <button type="button" class="btn-text-sm" id="btn-reset-badge-pos" title="Reset dragged badge boxes to perimeter">Snap Perimeter</button>
+            </div>
           </div>
           <div class="badge-placement-grid" role="group" aria-label="Badge Placement">
             <button 
@@ -165,7 +186,7 @@ export class PhotoCardControls {
         </div>
 
         <!-- Frame Size, Margin & Edge Control -->
-        <div class="control-section sub-section ${this.settings.frameStyle === "none" ? "hidden" : ""}" id="frame-sizing-group">
+        <div class="control-section sub-section ${isFrame ? "" : "hidden"}" id="frame-sizing-group">
           <div class="control-header" style="margin-bottom: 8px;">
             <label class="control-name" style="font-size: 0.82rem; font-weight: 700; color: #fff;">Frame Size &amp; Edge Distance</label>
             <span class="control-hint">Resize frame away from edge</span>
@@ -210,7 +231,7 @@ export class PhotoCardControls {
         </div>
 
         <!-- Logo / Badge Scale -->
-        <div class="control-group">
+        <div class="control-group ${isFrame ? "" : "hidden"}" id="logo-scale-group">
           <div class="control-header">
             <label for="slider-pc-logo-size" class="control-name">Logo / Badge Scale</label>
             <span class="control-val" id="val-pc-logo-size">${Math.round(this.settings.logoScale * 100)}%</span>
@@ -229,7 +250,7 @@ export class PhotoCardControls {
         </div>
 
         <!-- Drop Shadow Controls -->
-        <div class="control-section sub-section">
+        <div class="control-section sub-section ${isFrame ? "" : "hidden"}" id="logo-shadow-group">
           <div class="control-group checkbox-group">
             <label class="checkbox-label" for="chk-pc-shadow">
               <input type="checkbox" id="chk-pc-shadow" ${this.settings.shadow.enabled ? "checked" : ""} />
@@ -275,7 +296,7 @@ export class PhotoCardControls {
         </div>
 
         <!-- White Logo Variant Toggle -->
-        <div class="control-group checkbox-group">
+        <div class="control-group checkbox-group ${isFrame ? "" : "hidden"}" id="white-logo-group">
           <label class="checkbox-label" for="chk-pc-logo-white">
             <input type="checkbox" id="chk-pc-logo-white" ${this.settings.useWhiteLogo ? "checked" : ""} />
             <span>Use White Logo (for dark background)</span>
@@ -306,24 +327,34 @@ export class PhotoCardControls {
         const frameId = card.getAttribute("data-frame") as FrameStyleId;
         if (frameId) {
           this.settings.frameStyle = frameId;
+          this.settings.logoFreePos = null;
+          this.settings.reviewFreePos = null;
           frameCards.forEach((c) => {
             const isMatch = c.getAttribute("data-frame") === frameId;
             c.classList.toggle("active", isMatch);
             c.setAttribute("aria-checked", isMatch ? "true" : "false");
           });
 
-          const isReview = frameId === "customer-review";
-          const isDelivery =
-            frameId.startsWith("delivery-") || frameId === "delivery-update" || isReview;
+          const isCustomerReview = frameId.startsWith("customer-review");
+          const isFrame = frameId !== "none";
 
           const badgeGroup = this.container.querySelector("#badge-placement-group");
-          badgeGroup?.classList.toggle("hidden", !isDelivery);
+          badgeGroup?.classList.toggle("hidden", !isFrame);
 
           const swapContainer = this.container.querySelector("#swap-action-container");
-          swapContainer?.classList.toggle("hidden", !isReview);
+          swapContainer?.classList.toggle("hidden", !isCustomerReview);
 
           const frameSizingGroup = this.container.querySelector("#frame-sizing-group");
-          frameSizingGroup?.classList.toggle("hidden", frameId === "none");
+          frameSizingGroup?.classList.toggle("hidden", !isFrame);
+
+          const logoScaleGroup = this.container.querySelector("#logo-scale-group");
+          logoScaleGroup?.classList.toggle("hidden", !isFrame);
+
+          const logoShadowGroup = this.container.querySelector("#logo-shadow-group");
+          logoShadowGroup?.classList.toggle("hidden", !isFrame);
+
+          const whiteLogoGroup = this.container.querySelector("#white-logo-group");
+          whiteLogoGroup?.classList.toggle("hidden", !isFrame);
 
           this.onSettingsChange({ ...this.settings });
         }
@@ -336,6 +367,8 @@ export class PhotoCardControls {
       btn.addEventListener("click", () => {
         const pos = btn.getAttribute("data-pos") as BadgePosition;
         if (pos) {
+          this.settings.logoFreePos = null;
+          this.settings.reviewFreePos = null;
           this.setBadgePosition(pos);
         }
       });
@@ -344,6 +377,15 @@ export class PhotoCardControls {
     // Customer Review swap button
     this.container.querySelector("#btn-swap-badges")?.addEventListener("click", () => {
       this.settings.customerReviewSwap = !this.settings.customerReviewSwap;
+      this.settings.logoFreePos = null;
+      this.settings.reviewFreePos = null;
+      this.onSettingsChange({ ...this.settings });
+    });
+
+    // Reset badge position to perimeter
+    this.container.querySelector("#btn-reset-badge-pos")?.addEventListener("click", () => {
+      this.settings.logoFreePos = null;
+      this.settings.reviewFreePos = null;
       this.onSettingsChange({ ...this.settings });
     });
 
@@ -408,9 +450,10 @@ export class PhotoCardControls {
   }
 
   public setBadgePosition(pos: BadgePosition, notify = true): void {
-    if (this.settings.badgePosition === pos && this.settings.logoPlacement === pos) return;
     this.settings.badgePosition = pos;
     this.settings.logoPlacement = pos;
+    this.settings.logoFreePos = null;
+    this.settings.reviewFreePos = null;
     const posBtns = this.container.querySelectorAll(".pos-btn");
     posBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-pos") === pos));
     if (notify) {
@@ -422,6 +465,8 @@ export class PhotoCardControls {
     this.settings = {
       ...DEFAULT_PHOTOCARD_SETTINGS,
       shadow: { ...DEFAULT_PHOTOCARD_SETTINGS.shadow },
+      logoFreePos: null,
+      reviewFreePos: null,
     };
 
     if (this.scaleInput) {
@@ -458,6 +503,9 @@ export class PhotoCardControls {
     this.container.querySelector("#badge-placement-group")?.classList.add("hidden");
     this.container.querySelector("#swap-action-container")?.classList.add("hidden");
     this.container.querySelector("#frame-sizing-group")?.classList.add("hidden");
+    this.container.querySelector("#logo-scale-group")?.classList.add("hidden");
+    this.container.querySelector("#logo-shadow-group")?.classList.add("hidden");
+    this.container.querySelector("#white-logo-group")?.classList.add("hidden");
     this.container.querySelector("#pc-shadow-body")?.classList.add("hidden");
 
     this.onSettingsChange({ ...this.settings });

@@ -49,7 +49,7 @@ export function renderBrandingLayer(
     const logoAsset = state.photocard.useWhiteLogo ? state.logos.white : state.logos.default;
 
     if (style !== "none") {
-      // 1. Render dynamic frame (badge boxes for delivery-update / customer-review are rendered here)
+      // 1. Render dynamic frame (badge boxes for all frames are rendered here with full free dragging support)
       renderDynamicFrame(ctx, targetWidth, targetHeight, style, {
         badgePosition: state.photocard.badgePosition,
         customerReviewSwap: state.photocard.customerReviewSwap,
@@ -58,40 +58,11 @@ export function renderBrandingLayer(
         marginPercent: state.photocard.frameMargin,
         strokeMultiplier: state.photocard.frameStrokeWidth,
         badgeScale: state.photocard.logoScale,
+        logoFreePos: state.photocard.logoFreePos,
+        reviewFreePos: state.photocard.reviewFreePos,
       });
-
-      // 2. For minimal frame designs (clean, double, corner-accent, premium, offset), render the independent logo layer
-      if (!style.startsWith("delivery-") && style !== "delivery-update" && style !== "customer-review") {
-        if (logoAsset && logoAsset.loaded && logoAsset.bitmap) {
-          renderLogo({
-            ctx,
-            canvasWidth: targetWidth,
-            canvasHeight: targetHeight,
-            logo: logoAsset,
-            placement: state.photocard.logoPlacement,
-            scale: state.photocard.logoScale,
-            offsetXPercent: state.photocard.frameMargin,
-            offsetYPercent: state.photocard.frameMargin,
-            shadow: state.photocard.shadow,
-          });
-        }
-      }
-    } else {
-      // When frameStyle is "none", render logo if present
-      if (logoAsset && logoAsset.loaded && logoAsset.bitmap) {
-        renderLogo({
-          ctx,
-          canvasWidth: targetWidth,
-          canvasHeight: targetHeight,
-          logo: logoAsset,
-          placement: state.photocard.logoPlacement,
-          scale: state.photocard.logoScale,
-          offsetXPercent: state.photocard.logoOffsetX,
-          offsetYPercent: state.photocard.logoOffsetY,
-          shadow: state.photocard.shadow,
-        });
-      }
     }
+    // When frameStyle is "none", NO logo is rendered — pure photo only.
   } else if (state.mode === "logo-only") {
     // Normal Logo on Photo workflow (independent logo with free dragging & shadow controls)
     const logoAsset = state.normalLogo.useWhite ? state.logos.white : state.logos.default;
@@ -298,7 +269,7 @@ export function generateExportFilename(mode: AppMode = "photocard", state?: Edit
   let prefix = "photocard";
   if (mode === "logo-only") {
     prefix = "photo-logo";
-  } else if (state?.photocard.frameStyle === "customer-review") {
+  } else if (state?.photocard.frameStyle.startsWith("customer-review")) {
     prefix = "customer-review";
   } else if (state?.photocard.frameStyle.startsWith("delivery-") || state?.photocard.frameStyle === "delivery-update") {
     prefix = "delivery-update";

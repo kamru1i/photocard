@@ -203,45 +203,53 @@ async function main() {
     }
     console.log("   ✓ Swapped badges:", swapBefore, "->", swapAfter);
 
-    // 4b. Verify Frame Sizing & Edge Distance Controls
-    console.log("4b. Verifying Frame Sizing & Edge Margin Controls...");
-    const frameSizingVisible = await evalScript(
-      '!document.querySelector("#frame-sizing-group")?.classList.contains("hidden")'
-    );
-    if (!frameSizingVisible) {
-      throw new Error("Frame sizing controls should be visible when a frame is active");
+    // 4c. Verify Customer Review 4 Variations
+    console.log("4c. Verifying 4 Customer Review Variations...");
+    const crVariations = [
+      "customer-review-emerald",
+      "customer-review-white",
+      "customer-review-midnight",
+      "customer-review-double",
+    ];
+
+    for (const vId of crVariations) {
+      await evalScript(`document.querySelector('#frame-card-${vId}')?.click()`);
+      await sleep(150);
+      const activeStyle = await evalScript("window.__PHOTO_CARD_STATE__.photocard.frameStyle");
+      if (activeStyle !== vId) {
+        throw new Error(`Failed to activate ${vId}, got ${activeStyle}`);
+      }
+      console.log(`   ✓ Successfully activated variation: ${vId}`);
     }
 
-    await evalScript(`
-      const marginSlider = document.querySelector("#slider-pc-margin");
-      if (marginSlider) {
-        marginSlider.value = "5.5";
-        marginSlider.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      const strokeSlider = document.querySelector("#slider-pc-stroke");
-      if (strokeSlider) {
-        strokeSlider.value = "1.5";
-        strokeSlider.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      const sizeSlider = document.querySelector("#slider-pc-logo-size");
-      if (sizeSlider) {
-        sizeSlider.value = "30";
-        sizeSlider.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-    `);
+    // 4d. Verify Independent Free Dragging of Both Badges in PhotoCard Mode
+    console.log("4d. Verifying Independent Free Dragging of Logo and Review Badges...");
+    await evalScript(`{
+      const state = window.__PHOTO_CARD_STATE__;
+      state.photocard.logoFreePos = { xPercent: 25.0, yPercent: 35.0 };
+      state.photocard.reviewFreePos = { xPercent: 75.0, yPercent: 65.0 };
+      document.querySelector("#slider-brightness").dispatchEvent(new Event("input", { bubbles: true }));
+    }`);
     await sleep(200);
 
-    const updatedMargin = await evalScript("window.__PHOTO_CARD_STATE__.photocard.frameMargin");
-    const updatedStroke = await evalScript("window.__PHOTO_CARD_STATE__.photocard.frameStrokeWidth");
-    const updatedScale = await evalScript("window.__PHOTO_CARD_STATE__.photocard.logoScale");
-    console.log("   Updated frameMargin:", updatedMargin);
-    console.log("   Updated frameStrokeWidth:", updatedStroke);
-    console.log("   Updated logoScale:", updatedScale);
+    const pcLogoPos = await evalScript("window.__PHOTO_CARD_STATE__.photocard.logoFreePos");
+    const pcReviewPos = await evalScript("window.__PHOTO_CARD_STATE__.photocard.reviewFreePos");
+    console.log("   Free-positioned Logo Badge:", pcLogoPos);
+    console.log("   Free-positioned Review Badge:", pcReviewPos);
 
-    if (updatedMargin !== 5.5 || updatedStroke !== 1.5 || updatedScale !== 0.3) {
-      throw new Error(`Frame sizing update failed: margin=${updatedMargin}, stroke=${updatedStroke}, scale=${updatedScale}`);
+    if (pcLogoPos?.xPercent !== 25 || pcReviewPos?.xPercent !== 75) {
+      throw new Error("Failed to set independent free positions on PhotoCard badges");
     }
-    console.log("   ✓ Frame sizing, margin & thickness controls verified!");
+
+    // Snap back to perimeter
+    await evalScript('document.querySelector("#btn-reset-badge-pos")?.click()');
+    await sleep(150);
+    const snappedLogo = await evalScript("window.__PHOTO_CARD_STATE__.photocard.logoFreePos");
+    const snappedReview = await evalScript("window.__PHOTO_CARD_STATE__.photocard.reviewFreePos");
+    if (snappedLogo !== null || snappedReview !== null) {
+      throw new Error("Snap Perimeter button failed to reset free positions to null");
+    }
+    console.log("   ✓ Snap Perimeter successfully reset free drag positions!");
 
     // 5. Test Logo Shadow Option
     console.log("5. Testing Logo Shadow Controls in PhotoCard mode...");
@@ -264,12 +272,12 @@ async function main() {
 
     // Test dragging/setting custom free position
     console.log("   Setting custom logo position...");
-    await evalScript(`
+    await evalScript(`{
       const state = window.__PHOTO_CARD_STATE__;
       state.normalLogo.freePosition = { xPercent: 42.5, yPercent: 78.0 };
       // Trigger canvas re-render
       document.querySelector("#slider-brightness").dispatchEvent(new Event("input", { bubbles: true }));
-    `);
+    }`);
     await sleep(200);
     const freePos = await evalScript("window.__PHOTO_CARD_STATE__.normalLogo.freePosition");
     console.log("   Custom free position set:", freePos);

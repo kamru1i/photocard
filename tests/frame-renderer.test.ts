@@ -58,6 +58,10 @@ describe("Dynamic Frame Renderer", () => {
     "delivery-white",
     "delivery-midnight",
     "delivery-double",
+    "customer-review-emerald",
+    "customer-review-white",
+    "customer-review-midnight",
+    "customer-review-double",
     "clean",
     "double",
     "corner-accent",
@@ -150,12 +154,22 @@ describe("Dynamic Frame Renderer", () => {
     });
   });
 
-  describe("Official Customer Review Frame", () => {
-    it("should calculate 2 badge bounds (logo + review text)", () => {
-      const bounds = calculateBadgeBounds(2000, 2000, "top-middle", "customer-review", false);
-      expect(bounds.length).toBe(2);
-      expect(bounds[0].type).toBe("logo");
-      expect(bounds[1].type).toBe("review");
+  describe("Official Customer Review Frame & Variations", () => {
+    const reviewStyles: FrameStyleId[] = [
+      "customer-review",
+      "customer-review-emerald",
+      "customer-review-white",
+      "customer-review-midnight",
+      "customer-review-double",
+    ];
+
+    reviewStyles.forEach((style) => {
+      it(`should calculate 2 badge bounds (logo + review text) for "${style}"`, () => {
+        const bounds = calculateBadgeBounds(2000, 2000, "top-middle", style, false);
+        expect(bounds.length).toBe(2);
+        expect(bounds[0].type).toBe("logo");
+        expect(bounds[1].type).toBe("review");
+      });
     });
 
     it("should swap positions when swap is enabled", () => {
@@ -179,6 +193,91 @@ describe("Dynamic Frame Renderer", () => {
       ).not.toThrow();
       expect((ctx as any).calls).toContain("beginPath");
       expect((ctx as any).calls).toContain("fill");
+    });
+
+    it("should render modern white customer review with dark text contrast without error", () => {
+      const ctx = createMockContext();
+      expect(() =>
+        renderDynamicFrame(ctx, 3000, 2000, "customer-review-white", {
+          badgePosition: "top-middle",
+          logoAsset: dummyLogo,
+        })
+      ).not.toThrow();
+    });
+
+    it("should render double line customer review without error", () => {
+      const ctx = createMockContext();
+      expect(() =>
+        renderDynamicFrame(ctx, 3000, 2000, "customer-review-double", {
+          badgePosition: "bottom-middle",
+          logoAsset: dummyLogo,
+        })
+      ).not.toThrow();
+    });
+  });
+
+  describe("Free Drag & Drop Positioning", () => {
+    it("should position logo and review badges independently at free drag coordinates", () => {
+      const bounds = calculateBadgeBounds(
+        2000,
+        2000,
+        "top-middle",
+        "customer-review",
+        false,
+        3.5,
+        0.28,
+        { xPercent: 30, yPercent: 40 }, // Logo at (30%, 40%)
+        { xPercent: 75, yPercent: 85 }  // Review at (75%, 85%)
+      );
+
+      expect(bounds.length).toBe(2);
+      const logo = bounds[0];
+      const review = bounds[1];
+
+      // Logo center should be at approx 30% of 2000 = 600, 40% of 2000 = 800
+      const logoCenterX = logo.x + logo.width / 2;
+      const logoCenterY = logo.y + logo.height / 2;
+      expect(Math.abs(logoCenterX - 600)).toBeLessThanOrEqual(2);
+      expect(Math.abs(logoCenterY - 800)).toBeLessThanOrEqual(2);
+
+      // Review center should be at approx 75% of 2000 = 1500, 85% of 2000 = 1700
+      const reviewCenterX = review.x + review.width / 2;
+      const reviewCenterY = review.y + review.height / 2;
+      expect(Math.abs(reviewCenterX - 1500)).toBeLessThanOrEqual(2);
+      expect(Math.abs(reviewCenterY - 1700)).toBeLessThanOrEqual(2);
+    });
+
+    it("should support free dragging for delivery frames and minimal frames", () => {
+      const bounds = calculateBadgeBounds(
+        2000,
+        2000,
+        "top-middle",
+        "clean",
+        false,
+        3.5,
+        0.28,
+        { xPercent: 60, yPercent: 70 }
+      );
+
+      expect(bounds.length).toBe(1);
+      const logo = bounds[0];
+      const logoCenterX = logo.x + logo.width / 2;
+      const logoCenterY = logo.y + logo.height / 2;
+      expect(Math.abs(logoCenterX - 1200)).toBeLessThanOrEqual(2);
+      expect(Math.abs(logoCenterY - 1400)).toBeLessThanOrEqual(2);
+    });
+  });
+
+  describe("Clean Photo State (None)", () => {
+    it("should return empty badge bounds for frame style 'none'", () => {
+      const bounds = calculateBadgeBounds(2000, 2000, "top-middle", "none");
+      expect(bounds).toEqual([]);
+    });
+
+    it("should not draw any frame elements when style is 'none'", () => {
+      const ctx = createMockContext();
+      renderDynamicFrame(ctx, 2000, 2000, "none");
+      expect((ctx as any).calls.length).toBe(0);
     });
   });
 

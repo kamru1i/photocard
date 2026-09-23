@@ -8,6 +8,10 @@ export type FrameStyleId =
   | "delivery-white"
   | "delivery-midnight"
   | "delivery-double"
+  | "customer-review-emerald"
+  | "customer-review-white"
+  | "customer-review-midnight"
+  | "customer-review-double"
   | "clean"
   | "double"
   | "corner-accent"
@@ -64,6 +68,8 @@ export interface PhotoCardSettings {
   logoOffsetY: number; // margin offset percentage of min(width, height)
   useWhiteLogo: boolean;
   shadow: LogoShadowConfig;
+  logoFreePos: LogoFreePosition | null; // free drag coordinate on canvas (null = perimeter preset)
+  reviewFreePos: LogoFreePosition | null; // free drag coordinate for customer review badge
 }
 
 export interface NormalLogoSettings {

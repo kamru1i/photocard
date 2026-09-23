@@ -1,5 +1,4 @@
 import type {
-  BadgePosition,
   EditorState,
   LogoFreePosition,
   PhotoGeometry,
@@ -16,7 +15,7 @@ export interface CanvasInteractionOptions {
   onTransformChange: (newTransform: TransformState) => void;
   onZoomChange?: (newZoom: number) => void;
   onLogoFreePositionChange?: (pos: LogoFreePosition) => void;
-  onBadgePositionChange?: (pos: BadgePosition) => void;
+  onReviewFreePositionChange?: (pos: LogoFreePosition) => void;
 }
 
 export class CanvasInteraction {
@@ -25,10 +24,11 @@ export class CanvasInteraction {
   private onTransformChange: (newTransform: TransformState) => void;
   private onZoomChange?: (newZoom: number) => void;
   private onLogoFreePositionChange?: (pos: LogoFreePosition) => void;
-  private onBadgePositionChange?: (pos: BadgePosition) => void;
+  private onReviewFreePositionChange?: (pos: LogoFreePosition) => void;
 
   private isDragging = false;
   private dragTarget: "photo" | "logo" | null = null;
+  private draggedBadgeType: "logo" | "review" | null = null;
   private activePointerId: number | null = null;
   private lastClientX = 0;
   private lastClientY = 0;
@@ -39,7 +39,7 @@ export class CanvasInteraction {
     this.onTransformChange = options.onTransformChange;
     this.onZoomChange = options.onZoomChange;
     this.onLogoFreePositionChange = options.onLogoFreePositionChange;
-    this.onBadgePositionChange = options.onBadgePositionChange;
+    this.onReviewFreePositionChange = options.onReviewFreePositionChange;
 
     this.bindEvents();
   }
@@ -63,12 +63,14 @@ export class CanvasInteraction {
   }
 
   /**
-   * Tests if the pointer coordinates are inside the logo or badge box.
+   * Identifies if pointer coordinates are over a logo or review badge box.
    */
-  private hitTestLogoOrBadge(clientX: number, clientY: number): boolean {
+  private getHitBadgeType(clientX: number, clientY: number): "logo" | "review" | null {
     const state = this.getState();
+    if (!state.sourceImage) return null;
+
     const canvasRect = this.canvas.getBoundingClientRect();
-    if (canvasRect.width <= 0 || canvasRect.height <= 0) return false;
+    if (canvasRect.width <= 0 || canvasRect.height <= 0) return null;
 
     const cssX = clientX - canvasRect.left;
     const cssY = clientY - canvasRect.top;
@@ -93,58 +95,44 @@ export class CanvasInteraction {
         state.normalLogo.offsetY
       );
 
-      return (
+      const hit =
         backingX >= bounds.x - hitPad &&
         backingX <= bounds.x + bounds.width + hitPad &&
         backingY >= bounds.y - hitPad &&
-        backingY <= bounds.y + bounds.height + hitPad
-      );
+        backingY <= bounds.y + bounds.height + hitPad;
+
+      return hit ? "logo" : null;
     }
 
     if (state.mode === "photocard") {
       const style = state.photocard.frameStyle;
-      if (style.startsWith("delivery-") || style === "delivery-update" || style === "customer-review") {
-        const badges = calculateBadgeBounds(
-          this.canvas.width,
-          this.canvas.height,
-          state.photocard.badgePosition,
-          style,
-          state.photocard.customerReviewSwap,
-          state.photocard.frameMargin,
-          state.photocard.logoScale
-        );
+      if (style === "none") return null;
 
-        return badges.some(
-          (b) =>
-            backingX >= b.x - hitPad &&
-            backingX <= b.x + b.width + hitPad &&
-            backingY >= b.y - hitPad &&
-            backingY <= b.y + b.height + hitPad
-        );
-      }
-
-      // Minimal frames or none
-      const logoAsset = state.photocard.useWhiteLogo ? state.logos.white : state.logos.default;
-      const bounds = calculateLogoBounds(
+      const badges = calculateBadgeBounds(
         this.canvas.width,
         this.canvas.height,
-        logoAsset,
+        state.photocard.badgePosition,
+        style,
+        state.photocard.customerReviewSwap,
+        state.photocard.frameMargin,
         state.photocard.logoScale,
-        state.photocard.logoPlacement,
-        null,
-        state.photocard.logoOffsetX,
-        state.photocard.logoOffsetY
+        state.photocard.logoFreePos,
+        state.photocard.reviewFreePos
       );
 
-      return (
-        backingX >= bounds.x - hitPad &&
-        backingX <= bounds.x + bounds.width + hitPad &&
-        backingY >= bounds.y - hitPad &&
-        backingY <= bounds.y + bounds.height + hitPad
-      );
+      for (const b of badges) {
+        if (
+          backingX >= b.x - hitPad &&
+          backingX <= b.x + b.width + hitPad &&
+          backingY >= b.y - hitPad &&
+          backingY <= b.y + b.height + hitPad
+        ) {
+          return b.type;
+        }
+      }
     }
 
-    return false;
+    return null;
   }
 
   private handlePointerDown = (e: PointerEvent): void => {
@@ -154,8 +142,9 @@ export class CanvasInteraction {
     if (this.isDragging) return;
 
     // Determine drag target: logo/badge or photo
-    const isOverLogo = this.hitTestLogoOrBadge(e.clientX, e.clientY);
-    this.dragTarget = isOverLogo ? "logo" : "photo";
+    const hitBadge = this.getHitBadgeType(e.clientX, e.clientY);
+    this.dragTarget = hitBadge ? "logo" : "photo";
+    this.draggedBadgeType = hitBadge;
 
     this.isDragging = true;
     this.activePointerId = e.pointerId;
@@ -173,8 +162,8 @@ export class CanvasInteraction {
   private handlePointerMove = (e: PointerEvent): void => {
     // When hovering (not dragging), update cursor style if over logo
     if (!this.isDragging) {
-      const isOverLogo = this.hitTestLogoOrBadge(e.clientX, e.clientY);
-      this.canvas.style.cursor = isOverLogo ? "move" : "grab";
+      const hitBadge = this.getHitBadgeType(e.clientX, e.clientY);
+      this.canvas.style.cursor = hitBadge ? "move" : "grab";
       return;
     }
 
@@ -190,16 +179,19 @@ export class CanvasInteraction {
     if (this.dragTarget === "logo") {
       const normX = Math.max(0, Math.min(100, ((e.clientX - canvasRect.left) / canvasRect.width) * 100));
       const normY = Math.max(0, Math.min(100, ((e.clientY - canvasRect.top) / canvasRect.height) * 100));
+      const pos: LogoFreePosition = {
+        xPercent: Math.round(normX * 10) / 10,
+        yPercent: Math.round(normY * 10) / 10,
+      };
 
       if (state.mode === "logo-only") {
-        this.onLogoFreePositionChange?.({
-          xPercent: Math.round(normX * 10) / 10,
-          yPercent: Math.round(normY * 10) / 10,
-        });
+        this.onLogoFreePositionChange?.(pos);
       } else if (state.mode === "photocard") {
-        // Find nearest perimeter badge position: top, bottom, left, right or corners
-        const nearestPos = this.calculateNearestBadgePosition(normX / 100, normY / 100);
-        this.onBadgePositionChange?.(nearestPos);
+        if (this.draggedBadgeType === "review") {
+          this.onReviewFreePositionChange?.(pos);
+        } else {
+          this.onLogoFreePositionChange?.(pos);
+        }
       }
       e.preventDefault();
       return;
@@ -244,29 +236,6 @@ export class CanvasInteraction {
     e.preventDefault();
   };
 
-  /**
-   * Snaps normalized pointer position (0..1) to nearest frame perimeter placement.
-   */
-  private calculateNearestBadgePosition(nx: number, ny: number): BadgePosition {
-    // Distances to middle edges
-    const distTop = ny;
-    const distBottom = 1 - ny;
-    const distLeft = nx;
-    const distRight = 1 - nx;
-
-    // Check corners
-    if (nx < 0.25 && ny < 0.25) return "left-top";
-    if (nx > 0.75 && ny < 0.25) return "right-top";
-    if (nx < 0.25 && ny > 0.75) return "left-bottom";
-    if (nx > 0.75 && ny > 0.75) return "right-bottom";
-
-    // Middle perimeter positions
-    const minDist = Math.min(distTop, distBottom, distLeft, distRight);
-    if (minDist === distTop) return "top-middle";
-    if (minDist === distBottom) return "bottom-middle";
-    if (minDist === distLeft) return "left-middle";
-    return "right-middle";
-  }
 
   private handlePointerUp = (e: PointerEvent): void => {
     if (e.pointerId !== this.activePointerId) return;
@@ -282,6 +251,7 @@ export class CanvasInteraction {
     if (!this.isDragging) return;
     this.isDragging = false;
     this.dragTarget = null;
+    this.draggedBadgeType = null;
     if (this.activePointerId !== null) {
       try {
         if (this.canvas.hasPointerCapture(this.activePointerId)) {

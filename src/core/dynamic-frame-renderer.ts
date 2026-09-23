@@ -1,4 +1,4 @@
-import type { BadgePosition, FrameStyleId, LogoAsset } from "../types/index.ts";
+import type { BadgePosition, FrameStyleId, LogoAsset, LogoFreePosition } from "../types/index.ts";
 import { BIQOLPO_GREEN } from "../config/frame-styles.ts";
 
 export interface DynamicFrameOptions {
@@ -9,6 +9,8 @@ export interface DynamicFrameOptions {
   marginPercent?: number; // e.g. 3.5 (means 3.5% of min(width, height))
   strokeMultiplier?: number; // e.g. 1.0
   badgeScale?: number; // e.g. 0.28
+  logoFreePos?: LogoFreePosition | null;
+  reviewFreePos?: LogoFreePosition | null;
 }
 
 export interface BadgeBoxBounds {
@@ -29,7 +31,9 @@ export function calculateBadgeBounds(
   style: FrameStyleId = "delivery-update",
   swap = false,
   marginPercent = 3.5,
-  badgeScale = 0.28
+  badgeScale = 0.28,
+  logoFreePos?: LogoFreePosition | null,
+  reviewFreePos?: LogoFreePosition | null
 ): BadgeBoxBounds[] {
   if (style === "none") return [];
 
@@ -37,7 +41,7 @@ export function calculateBadgeBounds(
   const baseMargin = Math.max(4, Math.round(minDim * (marginPercent / 100)));
 
   // Proportional badge dimensions
-  const isReview = style === "customer-review";
+  const isReview = style.startsWith("customer-review");
   const scaleFactor = isReview ? 1.32 : 1.16;
   const badgeW = Math.max(120, Math.round(minDim * badgeScale * scaleFactor));
   const badgeH = Math.max(34, Math.round(badgeW * (isReview ? 0.22 : 0.26)));
@@ -130,15 +134,27 @@ export function calculateBadgeBounds(
     }
   }
 
-  if (style === "customer-review") {
+  function getFreeCoords(pos: LogoFreePosition): { x: number; y: number } {
+    const targetX = Math.round(width * (pos.xPercent / 100) - badgeW / 2);
+    const targetY = Math.round(height * (pos.yPercent / 100) - badgeH / 2);
+    return {
+      x: Math.max(2, Math.min(width - badgeW - 2, targetX)),
+      y: Math.max(2, Math.min(height - badgeH - 2, targetY)),
+    };
+  }
+
+  if (isReview) {
     const posA = position;
     const posB = getOppositePos(position);
 
     const coordsA = getCoordsForPos(posA);
     const coordsB = getCoordsForPos(posB);
 
-    const logoCoords = swap ? coordsB : coordsA;
-    const reviewCoords = swap ? coordsA : coordsB;
+    const defaultLogoCoords = swap ? coordsB : coordsA;
+    const defaultReviewCoords = swap ? coordsA : coordsB;
+
+    const logoCoords = logoFreePos ? getFreeCoords(logoFreePos) : defaultLogoCoords;
+    const reviewCoords = reviewFreePos ? getFreeCoords(reviewFreePos) : defaultReviewCoords;
 
     return [
       { x: logoCoords.x, y: logoCoords.y, width: badgeW, height: badgeH, type: "logo" },
@@ -146,13 +162,11 @@ export function calculateBadgeBounds(
     ];
   }
 
-  // Single badge frames (Delivery Update and variations)
-  if (style.startsWith("delivery-") || style === "delivery-update") {
-    const coords = getCoordsForPos(position);
-    return [{ x: coords.x, y: coords.y, width: badgeW, height: badgeH, type: "logo" }];
-  }
+  // Single badge frames (Delivery Update family & minimal frames)
+  const defaultCoords = getCoordsForPos(position);
+  const logoCoords = logoFreePos ? getFreeCoords(logoFreePos) : defaultCoords;
 
-  return [];
+  return [{ x: logoCoords.x, y: logoCoords.y, width: badgeW, height: badgeH, type: "logo" }];
 }
 
 /**
@@ -186,10 +200,6 @@ export function renderDynamicFrame(
       renderDeliveryFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, minDim);
       break;
 
-    case "customer-review":
-      renderCustomerReviewFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, minDim);
-      break;
-
     case "delivery-emerald":
       renderDeliveryFrame(ctx, width, height, "#059669", options, baseMargin, strokeThick, minDim);
       break;
@@ -206,24 +216,49 @@ export function renderDynamicFrame(
       renderDeliveryDoubleFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, strokeThin, minDim);
       break;
 
+    case "customer-review":
+      renderCustomerReviewFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, minDim);
+      break;
+
+    case "customer-review-emerald":
+      renderCustomerReviewFrame(ctx, width, height, "#059669", options, baseMargin, strokeThick, minDim);
+      break;
+
+    case "customer-review-white":
+      renderCustomerReviewFrame(ctx, width, height, "#FFFFFF", options, baseMargin, strokeThick, minDim);
+      break;
+
+    case "customer-review-midnight":
+      renderCustomerReviewFrame(ctx, width, height, "#1E293B", options, baseMargin, strokeThick, minDim);
+      break;
+
+    case "customer-review-double":
+      renderCustomerReviewDoubleFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, strokeThin, minDim);
+      break;
+
     case "clean":
       renderCleanBorder(ctx, width, height, baseMargin, strokeThick, minDim);
+      renderMinimalFrameBadgeBox(ctx, width, height, "clean", options, strokeThick, "#FFFFFF");
       break;
 
     case "double":
       renderDoubleBorder(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
+      renderMinimalFrameBadgeBox(ctx, width, height, "double", options, strokeThick, "#FFFFFF");
       break;
 
     case "corner-accent":
       renderCornerAccent(ctx, width, height, baseMargin, strokeThick, minDim);
+      renderMinimalFrameBadgeBox(ctx, width, height, "corner-accent", options, strokeThick, BIQOLPO_GREEN);
       break;
 
     case "premium":
       renderPremiumFrame(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
+      renderMinimalFrameBadgeBox(ctx, width, height, "premium", options, strokeThick, "#F59E0B");
       break;
 
     case "offset":
       renderMinimalOffset(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
+      renderMinimalFrameBadgeBox(ctx, width, height, "offset", options, strokeThick, "#06B6D4");
       break;
   }
 
@@ -301,7 +336,9 @@ function renderDeliveryFrame(
     "delivery-update",
     false,
     options.marginPercent,
-    options.badgeScale
+    options.badgeScale,
+    options.logoFreePos,
+    options.reviewFreePos
   );
 
   if (badges.length > 0) {
@@ -352,7 +389,9 @@ function renderCustomerReviewFrame(
     "customer-review",
     options.customerReviewSwap,
     options.marginPercent,
-    options.badgeScale
+    options.badgeScale,
+    options.logoFreePos,
+    options.reviewFreePos
   );
 
   badges.forEach((b) => {
@@ -401,14 +440,101 @@ function renderDeliveryDoubleFrame(
     width,
     height,
     badgePosition,
-    "delivery-update",
+    "delivery-double",
     false,
     options.marginPercent,
-    options.badgeScale
+    options.badgeScale,
+    options.logoFreePos,
+    options.reviewFreePos
   );
   if (badges.length > 0) {
     const b = badges[0];
     renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, options.logoAsset, options.useWhiteLogo);
+  }
+}
+
+/**
+ * Customer Review Double Line Frame:
+ * Double perimeter border in brand green with dual badge boxes (Logo + Customer Review).
+ */
+function renderCustomerReviewDoubleFrame(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  width: number,
+  height: number,
+  color: string,
+  options: DynamicFrameOptions,
+  margin: number,
+  strokeThick: number,
+  strokeThin: number,
+  minDim: number
+): void {
+  const gap = Math.round(minDim * 0.012);
+  const cornerRadius = Math.round(minDim * 0.024);
+
+  // Outer Line
+  ctx.strokeStyle = color;
+  ctx.lineWidth = strokeThick;
+  drawRoundRectPath(ctx, margin, margin, width - margin * 2, height - margin * 2, cornerRadius);
+  ctx.stroke();
+
+  // Inner Line
+  const im = margin + gap;
+  ctx.lineWidth = strokeThin;
+  ctx.strokeStyle = color;
+  drawRoundRectPath(ctx, im, im, width - im * 2, height - im * 2, Math.max(2, cornerRadius - gap));
+  ctx.stroke();
+
+  // Render both integrated badge boxes
+  const badgePosition = options.badgePosition || "top-middle";
+  const badges = calculateBadgeBounds(
+    width,
+    height,
+    badgePosition,
+    "customer-review-double",
+    options.customerReviewSwap,
+    options.marginPercent,
+    options.badgeScale,
+    options.logoFreePos,
+    options.reviewFreePos
+  );
+
+  badges.forEach((b) => {
+    if (b.type === "logo") {
+      renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, options.logoAsset, options.useWhiteLogo);
+    } else if (b.type === "review") {
+      renderCustomerReviewBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick);
+    }
+  });
+}
+
+/**
+ * Renders the logo capsule badge box on minimal frames (Clean, Double, Corner Accent, Premium, Offset).
+ */
+function renderMinimalFrameBadgeBox(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  width: number,
+  height: number,
+  style: FrameStyleId,
+  options: DynamicFrameOptions,
+  stroke: number,
+  borderColor: string
+): void {
+  const badgePosition = options.badgePosition || "top-middle";
+  const badges = calculateBadgeBounds(
+    width,
+    height,
+    badgePosition,
+    style,
+    false,
+    options.marginPercent,
+    options.badgeScale,
+    options.logoFreePos,
+    options.reviewFreePos
+  );
+
+  if (badges.length > 0) {
+    const b = badges[0];
+    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, borderColor, stroke, options.logoAsset, options.useWhiteLogo);
   }
 }
 
@@ -496,8 +622,12 @@ function renderCustomerReviewBadgeBox(
   ctx.fillStyle = "#FFFFFF";
   ctx.fill();
 
+  const isWhiteBorder = borderColor.toUpperCase() === "#FFFFFF" || borderColor.toUpperCase() === "#FFF";
+  const contentColor = isWhiteBorder ? "#0F172A" : borderColor;
+  const strokeColor = isWhiteBorder ? "#CBD5E1" : borderColor;
+
   ctx.shadowColor = "transparent";
-  ctx.strokeStyle = borderColor;
+  ctx.strokeStyle = strokeColor;
   ctx.lineWidth = stroke;
   ctx.stroke();
 
@@ -512,7 +642,7 @@ function renderCustomerReviewBadgeBox(
     textMetrics = ctx.measureText("Customer Review");
   }
 
-  ctx.fillStyle = borderColor;
+  ctx.fillStyle = contentColor;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -528,7 +658,7 @@ function renderCustomerReviewBadgeBox(
 
   ctx.lineWidth = rayStroke;
   ctx.lineCap = "round";
-  ctx.strokeStyle = borderColor;
+  ctx.strokeStyle = contentColor;
 
   // Left rays \ - /
   const leftX = centerX - halfTextW - rayGap;

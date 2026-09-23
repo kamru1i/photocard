@@ -60,6 +60,34 @@ export const FRAME_STYLES: FrameStyleConfig[] = [
     primaryColor: BIQOLPO_GREEN,
   },
   {
+    id: "customer-review-emerald",
+    name: "Customer Review (Deep Emerald)",
+    description: "Deep luxury emerald green styling with dual capsule badge boxes",
+    category: "variations",
+    primaryColor: "#059669",
+  },
+  {
+    id: "customer-review-white",
+    name: "Customer Review (Modern White)",
+    description: "Crisp white border and dual capsule badge boxes for colorful photos",
+    category: "variations",
+    primaryColor: "#FFFFFF",
+  },
+  {
+    id: "customer-review-midnight",
+    name: "Customer Review (Slate Midnight)",
+    description: "Dark slate border with dual high-contrast capsule badge boxes",
+    category: "variations",
+    primaryColor: "#1E293B",
+  },
+  {
+    id: "customer-review-double",
+    name: "Customer Review (Double Line)",
+    description: "Double perimeter line in brand green with dual capsule badge boxes",
+    category: "variations",
+    primaryColor: BIQOLPO_GREEN,
+  },
+  {
     id: "clean",
     name: "Clean Border",
     description: "Minimal single border with balanced spacing and refined aesthetic",
@@ -124,6 +152,8 @@ export const DEFAULT_PHOTOCARD_SETTINGS: Readonly<PhotoCardSettings> = Object.fr
     offsetY: 4,
     opacity: 0.65,
   },
+  logoFreePos: null,
+  reviewFreePos: null,
 });
 
 export const DEFAULT_NORMALLOGO_SETTINGS: Readonly<NormalLogoSettings> = Object.freeze({
