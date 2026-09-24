@@ -25,6 +25,11 @@ export class PhotoCardControls {
   private shadowOpacityInput!: HTMLInputElement;
   private shadowOpacityValEl!: HTMLElement;
 
+  private logoRotationInput!: HTMLInputElement;
+  private logoRotationValEl!: HTMLElement;
+  private reviewRotationInput!: HTMLInputElement;
+  private reviewRotationValEl!: HTMLElement;
+
   constructor(options: PhotoCardControlsOptions) {
     this.container = options.containerElement;
     this.settings = { ...options.initialSettings };
@@ -185,6 +190,62 @@ export class PhotoCardControls {
           </div>
         </div>
 
+        <!-- Badge Box Rotation Controls (Logo & Customer Review) -->
+        <div class="control-section sub-section ${isFrame ? "" : "hidden"}" id="badge-rotation-group">
+          <div class="control-header" style="margin-bottom: 6px;">
+            <label class="control-name" style="font-size: 0.82rem; font-weight: 700; color: #fff;">Badge Box Rotation</label>
+            <span class="control-hint">Rotate for vertical or custom alignment</span>
+          </div>
+
+          <!-- Logo Badge Rotation -->
+          <div class="control-group">
+            <div class="control-header">
+              <label for="slider-logo-rotation" class="control-name">Logo Box Angle</label>
+              <span class="control-val" id="val-logo-rotation">${this.settings.logoRotation}°</span>
+            </div>
+            <div class="rotation-presets" role="group" aria-label="Logo Rotation Presets">
+              <button type="button" class="rot-btn logo-rot-btn ${this.settings.logoRotation === 0 ? "active" : ""}" data-rot="0">0°</button>
+              <button type="button" class="rot-btn logo-rot-btn ${this.settings.logoRotation === 90 ? "active" : ""}" data-rot="90">90°</button>
+              <button type="button" class="rot-btn logo-rot-btn ${this.settings.logoRotation === 180 ? "active" : ""}" data-rot="180">180°</button>
+              <button type="button" class="rot-btn logo-rot-btn ${this.settings.logoRotation === 270 ? "active" : ""}" data-rot="270">270°</button>
+            </div>
+            <input
+              type="range"
+              id="slider-logo-rotation"
+              min="0"
+              max="360"
+              step="1"
+              value="${this.settings.logoRotation}"
+              class="range-slider"
+              aria-label="Logo Badge Rotation"
+            />
+          </div>
+
+          <!-- Customer Review Badge Rotation -->
+          <div class="control-group ${isCustomerReview ? "" : "hidden"}" id="review-rotation-sub">
+            <div class="control-header">
+              <label for="slider-review-rotation" class="control-name">Customer Review Box Angle</label>
+              <span class="control-val" id="val-review-rotation">${this.settings.reviewRotation}°</span>
+            </div>
+            <div class="rotation-presets" role="group" aria-label="Customer Review Rotation Presets">
+              <button type="button" class="rot-btn review-rot-btn ${this.settings.reviewRotation === 0 ? "active" : ""}" data-rot="0">0°</button>
+              <button type="button" class="rot-btn review-rot-btn ${this.settings.reviewRotation === 90 ? "active" : ""}" data-rot="90">90°</button>
+              <button type="button" class="rot-btn review-rot-btn ${this.settings.reviewRotation === 180 ? "active" : ""}" data-rot="180">180°</button>
+              <button type="button" class="rot-btn review-rot-btn ${this.settings.reviewRotation === 270 ? "active" : ""}" data-rot="270">270°</button>
+            </div>
+            <input
+              type="range"
+              id="slider-review-rotation"
+              min="0"
+              max="360"
+              step="1"
+              value="${this.settings.reviewRotation}"
+              class="range-slider"
+              aria-label="Customer Review Badge Rotation"
+            />
+          </div>
+        </div>
+
         <!-- Frame Size, Margin & Edge Control -->
         <div class="control-section sub-section ${isFrame ? "" : "hidden"}" id="frame-sizing-group">
           <div class="control-header" style="margin-bottom: 8px;">
@@ -317,6 +378,29 @@ export class PhotoCardControls {
     this.shadowBlurValEl = this.container.querySelector("#val-pc-shadow-blur") as HTMLElement;
     this.shadowOpacityInput = this.container.querySelector("#slider-pc-shadow-opacity") as HTMLInputElement;
     this.shadowOpacityValEl = this.container.querySelector("#val-pc-shadow-opacity") as HTMLElement;
+    this.logoRotationInput = this.container.querySelector("#slider-logo-rotation") as HTMLInputElement;
+    this.logoRotationValEl = this.container.querySelector("#val-logo-rotation") as HTMLElement;
+    this.reviewRotationInput = this.container.querySelector("#slider-review-rotation") as HTMLInputElement;
+    this.reviewRotationValEl = this.container.querySelector("#val-review-rotation") as HTMLElement;
+  }
+
+  private updateRotationUIFields(): void {
+    if (this.logoRotationInput && this.logoRotationValEl) {
+      this.logoRotationInput.value = this.settings.logoRotation.toString();
+      this.logoRotationValEl.textContent = `${this.settings.logoRotation}°`;
+    }
+    if (this.reviewRotationInput && this.reviewRotationValEl) {
+      this.reviewRotationInput.value = this.settings.reviewRotation.toString();
+      this.reviewRotationValEl.textContent = `${this.settings.reviewRotation}°`;
+    }
+    this.container.querySelectorAll(".logo-rot-btn").forEach((btn) => {
+      const r = parseInt(btn.getAttribute("data-rot") || "0", 10);
+      btn.classList.toggle("active", r === this.settings.logoRotation);
+    });
+    this.container.querySelectorAll(".review-rot-btn").forEach((btn) => {
+      const r = parseInt(btn.getAttribute("data-rot") || "0", 10);
+      btn.classList.toggle("active", r === this.settings.reviewRotation);
+    });
   }
 
   private bindEvents(): void {
@@ -338,23 +422,14 @@ export class PhotoCardControls {
           const isCustomerReview = frameId.startsWith("customer-review");
           const isFrame = frameId !== "none";
 
-          const badgeGroup = this.container.querySelector("#badge-placement-group");
-          badgeGroup?.classList.toggle("hidden", !isFrame);
-
-          const swapContainer = this.container.querySelector("#swap-action-container");
-          swapContainer?.classList.toggle("hidden", !isCustomerReview);
-
-          const frameSizingGroup = this.container.querySelector("#frame-sizing-group");
-          frameSizingGroup?.classList.toggle("hidden", !isFrame);
-
-          const logoScaleGroup = this.container.querySelector("#logo-scale-group");
-          logoScaleGroup?.classList.toggle("hidden", !isFrame);
-
-          const logoShadowGroup = this.container.querySelector("#logo-shadow-group");
-          logoShadowGroup?.classList.toggle("hidden", !isFrame);
-
-          const whiteLogoGroup = this.container.querySelector("#white-logo-group");
-          whiteLogoGroup?.classList.toggle("hidden", !isFrame);
+          this.container.querySelector("#badge-placement-group")?.classList.toggle("hidden", !isFrame);
+          this.container.querySelector("#badge-rotation-group")?.classList.toggle("hidden", !isFrame);
+          this.container.querySelector("#review-rotation-sub")?.classList.toggle("hidden", !isCustomerReview);
+          this.container.querySelector("#swap-action-container")?.classList.toggle("hidden", !isCustomerReview);
+          this.container.querySelector("#frame-sizing-group")?.classList.toggle("hidden", !isFrame);
+          this.container.querySelector("#logo-scale-group")?.classList.toggle("hidden", !isFrame);
+          this.container.querySelector("#logo-shadow-group")?.classList.toggle("hidden", !isFrame);
+          this.container.querySelector("#white-logo-group")?.classList.toggle("hidden", !isFrame);
 
           this.onSettingsChange({ ...this.settings });
         }
@@ -372,6 +447,40 @@ export class PhotoCardControls {
           this.setBadgePosition(pos);
         }
       });
+    });
+
+    // Logo rotation preset buttons & slider
+    this.container.querySelectorAll(".logo-rot-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const rot = parseInt(btn.getAttribute("data-rot") || "0", 10);
+        this.settings.logoRotation = rot;
+        this.updateRotationUIFields();
+        this.onSettingsChange({ ...this.settings });
+      });
+    });
+
+    this.logoRotationInput?.addEventListener("input", () => {
+      const val = parseInt(this.logoRotationInput.value, 10);
+      this.settings.logoRotation = val;
+      this.updateRotationUIFields();
+      this.onSettingsChange({ ...this.settings });
+    });
+
+    // Review rotation preset buttons & slider
+    this.container.querySelectorAll(".review-rot-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const rot = parseInt(btn.getAttribute("data-rot") || "0", 10);
+        this.settings.reviewRotation = rot;
+        this.updateRotationUIFields();
+        this.onSettingsChange({ ...this.settings });
+      });
+    });
+
+    this.reviewRotationInput?.addEventListener("input", () => {
+      const val = parseInt(this.reviewRotationInput.value, 10);
+      this.settings.reviewRotation = val;
+      this.updateRotationUIFields();
+      this.onSettingsChange({ ...this.settings });
     });
 
     // Customer Review swap button
@@ -454,6 +563,20 @@ export class PhotoCardControls {
     this.settings.logoPlacement = pos;
     this.settings.logoFreePos = null;
     this.settings.reviewFreePos = null;
+
+    // Auto-orient badge angles when selecting vertical left/right borders vs horizontal borders
+    if (pos === "left-middle") {
+      this.settings.logoRotation = 270;
+      this.settings.reviewRotation = 90;
+    } else if (pos === "right-middle") {
+      this.settings.logoRotation = 90;
+      this.settings.reviewRotation = 270;
+    } else {
+      this.settings.logoRotation = 0;
+      this.settings.reviewRotation = 0;
+    }
+    this.updateRotationUIFields();
+
     const posBtns = this.container.querySelectorAll(".pos-btn");
     posBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-pos") === pos));
     if (notify) {
@@ -467,6 +590,8 @@ export class PhotoCardControls {
       shadow: { ...DEFAULT_PHOTOCARD_SETTINGS.shadow },
       logoFreePos: null,
       reviewFreePos: null,
+      logoRotation: 0,
+      reviewRotation: 0,
     };
 
     if (this.scaleInput) {
@@ -487,6 +612,7 @@ export class PhotoCardControls {
     if (this.shadowCheckbox) {
       this.shadowCheckbox.checked = DEFAULT_PHOTOCARD_SETTINGS.shadow.enabled;
     }
+    this.updateRotationUIFields();
 
     const frameCards = this.container.querySelectorAll(".frame-style-card");
     frameCards.forEach((c) => {
@@ -501,6 +627,8 @@ export class PhotoCardControls {
     });
 
     this.container.querySelector("#badge-placement-group")?.classList.add("hidden");
+    this.container.querySelector("#badge-rotation-group")?.classList.add("hidden");
+    this.container.querySelector("#review-rotation-sub")?.classList.add("hidden");
     this.container.querySelector("#swap-action-container")?.classList.add("hidden");
     this.container.querySelector("#frame-sizing-group")?.classList.add("hidden");
     this.container.querySelector("#logo-scale-group")?.classList.add("hidden");

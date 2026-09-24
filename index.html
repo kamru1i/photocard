@@ -34,12 +34,24 @@
         <span class="brand-badge">by Kamrul I</span>
       </div>
 
+      <!-- Photo Action Bar in Header (Unobscured Canvas View) -->
+      <div class="header-photo-bar hidden" id="canvas-toolbar">
+        <span class="canvas-badge" id="canvas-info-badge">2610 × 2610 px</span>
+        <span class="header-context-hint" title="Right-click anywhere on the photo for quick options">🖱️ Right-click photo for options</span>
+        <button type="button" class="btn-toolbar" id="btn-replace-photo">
+          Change Photo
+        </button>
+        <button type="button" class="btn-toolbar danger" id="btn-remove-photo">
+          Remove
+        </button>
+      </div>
+
       <div class="header-status">
         <div
           class="status-indicator"
           title="Fully client-side & origin-clean"
         ></div>
-        <span>100% Client-Side • Lossless PNG</span>
+        <span>100% Client-Side • Multi-Format HD</span>
       </div>
     </header>
 
@@ -48,30 +60,49 @@
       <!-- Workspace / Canvas Area -->
       <section class="workspace-container" id="workspace">
         <div class="preview-wrapper" id="preview-wrapper">
-          <!-- Canvas Floating Overlay Toolbar -->
-          <div class="canvas-floating-toolbar hidden" id="canvas-toolbar">
-            <span class="canvas-badge" id="canvas-info-badge"
-              >2610 × 2610 px</span
-            >
-            <button type="button" class="btn-toolbar" id="btn-replace-photo">
-              Change Photo
-            </button>
-            <button
-              type="button"
-              class="btn-toolbar danger"
-              id="btn-remove-photo"
-            >
-              Remove
-            </button>
-          </div>
-
-          <!-- Preview Canvas -->
+          <!-- Preview Canvas (100% unobscured full photo view) -->
           <canvas
             id="preview-canvas"
             class="preview-canvas"
             width="800"
             height="800"
           ></canvas>
+
+          <!-- Custom Right-Click Context Menu for Photo Actions -->
+          <div id="canvas-context-menu" class="canvas-context-menu hidden" role="menu" aria-label="Photo Context Menu">
+            <div class="context-menu-header" id="ctx-menu-dimensions">Photo Actions</div>
+            <button type="button" class="context-menu-item" id="ctx-replace-photo" role="menuitem">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span>Change Photo...</span>
+            </button>
+            <button type="button" class="context-menu-item" id="ctx-reset-framing" role="menuitem">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                <path d="M3 3v5h5"/>
+              </svg>
+              <span>Reset Framing &amp; Adjustments</span>
+            </button>
+            <button type="button" class="context-menu-item" id="ctx-quick-export" role="menuitem">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>Download Current Image</span>
+            </button>
+            <div class="context-menu-divider"></div>
+            <button type="button" class="context-menu-item danger" id="ctx-remove-photo" role="menuitem">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"/>
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+              </svg>
+              <span>Remove Photo</span>
+            </button>
+          </div>
 
           <!-- Upload Dropzone (displayed when no image loaded) -->
           <div class="dropzone-overlay" id="dropzone">
@@ -95,7 +126,7 @@
               <kbd>Ctrl+V</kbd> / <kbd>Cmd+V</kbd>
             </p>
             <div class="dropzone-hints">
-              <span>Supports JPG, PNG, WEBP, HEIC</span>
+              <span>Supports JPG, PNG, WEBP, HEIC/HEIF, AVIF</span>
               <span>•</span>
               <span>Auto EXIF Orientation</span>
               <span>•</span>
@@ -104,7 +135,7 @@
             <input
               type="file"
               id="file-input"
-              accept="image/*"
+              accept="image/*,.heic,.heif,.avif,.webp,.bmp,.gif,.tiff,.tif"
               class="hidden"
             />
           </div>
@@ -117,16 +148,48 @@
           <!-- Mode Selection Section -->
           <div id="mode-selector-container"></div>
 
-          <!-- PhotoCard Workflow Controls (Dynamic Frame & Logo) -->
-          <div id="photocard-controls-container"></div>
+          <!-- Sidebar Section Tabs: Frame & Badges | Light & Color | RGB Curves -->
+          <div class="sidebar-tabs" id="sidebar-tabs" role="tablist" aria-label="Editor Controls Tabs">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              class="sidebar-tab-btn active"
+              data-tab="frame"
+              id="tab-btn-frame"
+            >
+              Frame &amp; Badges
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              class="sidebar-tab-btn"
+              data-tab="adjustments"
+              id="tab-btn-adjustments"
+            >
+              Light &amp; Color
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              class="sidebar-tab-btn"
+              data-tab="curves"
+              id="tab-btn-curves"
+            >
+              RGB Curves
+            </button>
+          </div>
 
-          <!-- Logo on Photo Workflow Controls -->
+          <!-- Tab 1: PhotoCard Frame & Badges OR Logo on Photo Controls -->
+          <div id="photocard-controls-container"></div>
           <div id="logo-controls-container" class="hidden"></div>
 
-          <!-- Interactive RGB Curves Panel -->
-          <div id="curves-container"></div>
+          <!-- Tab 3: Interactive RGB Tone Curves Panel -->
+          <div id="curves-container" class="hidden"></div>
 
-          <!-- Photo Adjustments & Export Controls -->
+          <!-- Tab 2 (Composition, Light & Exposure, Color & Temperature) + Persistent Export Controls -->
           <div id="controls-container"></div>
         </div>
       </aside>

@@ -117,15 +117,32 @@ export class CanvasInteraction {
         state.photocard.frameMargin,
         state.photocard.logoScale,
         state.photocard.logoFreePos,
-        state.photocard.reviewFreePos
+        state.photocard.reviewFreePos,
+        state.photocard.logoRotation,
+        state.photocard.reviewRotation
       );
 
       for (const b of badges) {
+        let localX = backingX;
+        let localY = backingY;
+
+        if (b.rotation !== 0) {
+          const cx = b.x + b.width / 2;
+          const cy = b.y + b.height / 2;
+          const rad = (-b.rotation * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const dx = backingX - cx;
+          const dy = backingY - cy;
+          localX = cx + dx * cos - dy * sin;
+          localY = cy + dx * sin + dy * cos;
+        }
+
         if (
-          backingX >= b.x - hitPad &&
-          backingX <= b.x + b.width + hitPad &&
-          backingY >= b.y - hitPad &&
-          backingY <= b.y + b.height + hitPad
+          localX >= b.x - hitPad &&
+          localX <= b.x + b.width + hitPad &&
+          localY >= b.y - hitPad &&
+          localY <= b.y + b.height + hitPad
         ) {
           return b.type;
         }
@@ -136,6 +153,9 @@ export class CanvasInteraction {
   }
 
   private handlePointerDown = (e: PointerEvent): void => {
+    // Ignore non-primary mouse buttons (e.g., right-click for context menu)
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
     const state = this.getState();
     if (!state.sourceImage) return;
 

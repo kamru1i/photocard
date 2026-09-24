@@ -2,9 +2,11 @@ import type {
   AppMode,
   CurvesState,
   EditorState,
+  ExportOptions,
   NormalLogoSettings,
   PhotoAdjustments,
   PhotoCardSettings,
+  SidebarTab,
   SourceImage,
   TransformState,
 } from "./types/index.ts";
@@ -50,6 +52,8 @@ const state: EditorState = {
   statusMessage: null,
 };
 
+let activeSidebarTab: SidebarTab = "frame";
+
 // Expose state globally for headless testing and inspection
 if (typeof window !== "undefined") {
   (window as unknown as { __PHOTO_CARD_STATE__: EditorState }).__PHOTO_CARD_STATE__ = state;
@@ -64,6 +68,14 @@ const canvasToolbar = document.getElementById("canvas-toolbar") as HTMLElement;
 const canvasInfoBadge = document.getElementById("canvas-info-badge") as HTMLElement;
 const btnReplacePhoto = document.getElementById("btn-replace-photo") as HTMLButtonElement;
 const btnRemovePhoto = document.getElementById("btn-remove-photo") as HTMLButtonElement;
+const canvasContextMenu = document.getElementById("canvas-context-menu") as HTMLElement;
+const ctxMenuDimensions = document.getElementById("ctx-menu-dimensions") as HTMLElement;
+const ctxReplacePhoto = document.getElementById("ctx-replace-photo") as HTMLButtonElement;
+const ctxResetFraming = document.getElementById("ctx-reset-framing") as HTMLButtonElement;
+const ctxQuickExport = document.getElementById("ctx-quick-export") as HTMLButtonElement;
+const ctxRemovePhoto = document.getElementById("ctx-remove-photo") as HTMLButtonElement;
+const sidebarTabsContainer = document.getElementById("sidebar-tabs") as HTMLElement;
+const tabBtnFrame = document.getElementById("tab-btn-frame") as HTMLButtonElement;
 const modeSelectorContainer = document.getElementById("mode-selector-container") as HTMLElement;
 const photocardControlsContainer = document.getElementById("photocard-controls-container") as HTMLElement;
 const logoControlsContainer = document.getElementById("logo-controls-container") as HTMLElement;
@@ -121,14 +133,16 @@ new ModeSelector({
   initialMode: state.mode,
   onModeChange: (newMode: AppMode) => {
     state.mode = newMode;
-    photocardControls.setVisible(newMode === "photocard");
-    logoControls.setVisible(newMode === "logo-only");
+    if (tabBtnFrame) {
+      tabBtnFrame.textContent = newMode === "photocard" ? "Frame & Badges" : "Logo Placement";
+    }
+    switchSidebarTab(activeSidebarTab);
     updateUIState();
     scheduler.requestRender();
   },
 });
 
-// PhotoCard Controls (Workflow A: Dynamic Frame Style + 6 Logo Placements)
+// PhotoCard Controls (Workflow A: Dynamic Frame Style + Badge Placements & Rotation)
 const photocardControls = new PhotoCardControls({
   containerElement: photocardControlsContainer,
   initialSettings: state.photocard,
@@ -147,8 +161,6 @@ const logoControls = new LogoControls({
     scheduler.requestRender();
   },
 });
-// Initially hidden if default mode is photocard
-logoControls.setVisible(state.mode === "logo-only");
 
 // Curves Panel (Interactive RGB Curve editor)
 const curvesPanel = new CurvesPanel({
@@ -222,10 +234,41 @@ const controlsManager = new ControlsManager({
     scheduler.requestRender();
     showToast("Adjustments, curves, and composition reset", "info", 2000);
   },
-  onExport: async () => {
-    await handleExport();
+  onExport: async (exportOptions: ExportOptions) => {
+    await handleExport(exportOptions);
   },
 });
+
+// Sidebar 3-Tab Navigation Controller
+function switchSidebarTab(tab: SidebarTab): void {
+  activeSidebarTab = tab;
+
+  const tabButtons = sidebarTabsContainer?.querySelectorAll(".sidebar-tab-btn");
+  tabButtons?.forEach((btn) => {
+    const isMatch = btn.getAttribute("data-tab") === tab;
+    btn.classList.toggle("active", isMatch);
+    btn.setAttribute("aria-selected", isMatch ? "true" : "false");
+  });
+
+  const isFrameTab = tab === "frame";
+  photocardControls.setVisible(isFrameTab && state.mode === "photocard");
+  logoControls.setVisible(isFrameTab && state.mode === "logo-only");
+
+  controlsManager.setAdjustmentsTabVisible(tab === "adjustments");
+  curvesContainer.classList.toggle("hidden", tab !== "curves");
+}
+
+sidebarTabsContainer?.querySelectorAll(".sidebar-tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const tab = btn.getAttribute("data-tab") as SidebarTab;
+    if (tab) {
+      switchSidebarTab(tab);
+    }
+  });
+});
+
+// Initialize default tab view (Tab 1: Frame & Badges)
+switchSidebarTab("frame");
 
 // Upload Manager
 const uploadManager = new UploadManager({
@@ -245,11 +288,8 @@ const uploadManager = new UploadManager({
   },
 });
 
-btnReplacePhoto.addEventListener("click", () => {
-  fileInput.click();
-});
-
-btnRemovePhoto.addEventListener("click", () => {
+function triggerRemovePhoto(): void {
+  hideContextMenu();
   uploadManager.removeImage();
   state.sourceImage = null;
   state.transform = { ...DEFAULT_TRANSFORM };
@@ -258,6 +298,82 @@ btnRemovePhoto.addEventListener("click", () => {
   updateUIState();
   scheduler.requestRender();
   showToast("Photo removed", "info", 2000);
+}
+
+btnReplacePhoto.addEventListener("click", () => {
+  fileInput.click();
+});
+
+btnRemovePhoto.addEventListener("click", () => {
+  triggerRemovePhoto();
+});
+
+// Right-Click Context Menu on Canvas / Preview Area
+function hideContextMenu(): void {
+  canvasContextMenu?.classList.add("hidden");
+}
+
+previewWrapper.addEventListener("contextmenu", (e: MouseEvent) => {
+  if (!state.sourceImage || !state.sourceImage.bitmap) return;
+  e.preventDefault();
+
+  const rect = previewWrapper.getBoundingClientRect();
+  const menuW = 230;
+  const menuH = 185;
+  let left = e.clientX - rect.left;
+  let top = e.clientY - rect.top;
+
+  if (left + menuW > rect.width - 12) {
+    left = Math.max(12, rect.width - menuW - 12);
+  }
+  if (top + menuH > rect.height - 12) {
+    top = Math.max(12, rect.height - menuH - 12);
+  }
+
+  if (ctxMenuDimensions) {
+    ctxMenuDimensions.textContent = `${state.sourceImage.filename} (${state.sourceImage.width} × ${state.sourceImage.height} px)`;
+  }
+
+  canvasContextMenu.style.left = `${left}px`;
+  canvasContextMenu.style.top = `${top}px`;
+  canvasContextMenu.classList.remove("hidden");
+});
+
+ctxReplacePhoto?.addEventListener("click", () => {
+  hideContextMenu();
+  fileInput.click();
+});
+
+ctxResetFraming?.addEventListener("click", () => {
+  hideContextMenu();
+  state.transform = { ...DEFAULT_TRANSFORM };
+  state.adjustments = { ...DEFAULT_ADJUSTMENTS };
+  state.curves = createDefaultCurves();
+  controlsManager.resetAll();
+  curvesPanel.setCurves(state.curves);
+  scheduler.requestRender();
+  showToast("Framing and adjustments reset", "info", 2000);
+});
+
+ctxQuickExport?.addEventListener("click", () => {
+  hideContextMenu();
+  void handleExport(controlsManager.getExportOptions());
+});
+
+ctxRemovePhoto?.addEventListener("click", () => {
+  triggerRemovePhoto();
+});
+
+window.addEventListener("click", (e: MouseEvent) => {
+  if (!canvasContextMenu.classList.contains("hidden") && !canvasContextMenu.contains(e.target as Node)) {
+    hideContextMenu();
+  }
+});
+
+window.addEventListener("keydown", (e: KeyboardEvent) => {
+  if (e.key === "Escape") {
+    hideContextMenu();
+  }
 });
 
 function updateUIState(): void {
@@ -271,6 +387,7 @@ function updateUIState(): void {
   } else {
     dropzone.classList.remove("hidden");
     canvasToolbar.classList.add("hidden");
+    hideContextMenu();
   }
 
   controlsManager.updateExportState(
@@ -282,8 +399,8 @@ function updateUIState(): void {
   );
 }
 
-// High-Resolution Export Handler
-async function handleExport(): Promise<void> {
+// High-Resolution Multi-Format Export Handler
+async function handleExport(exportOptions?: ExportOptions): Promise<void> {
   if (state.isExporting) return;
 
   if (!state.sourceImage) {
@@ -291,15 +408,18 @@ async function handleExport(): Promise<void> {
     return;
   }
 
+  const opts = exportOptions ?? controlsManager.getExportOptions();
+  const fmtUpper = opts.format === "jpeg" ? "JPG" : opts.format.toUpperCase();
+
   try {
     state.isExporting = true;
     updateUIState();
 
     const modeLabel = state.mode === "photocard" ? "PhotoCard" : "branded photo";
-    showToast(`Exporting ${modeLabel} at native resolution (${state.sourceImage.width} × ${state.sourceImage.height} px)...`, "info", 2000);
+    showToast(`Exporting ${modeLabel} (${fmtUpper}) at native resolution (${state.sourceImage.width} × ${state.sourceImage.height} px)...`, "info", 2000);
 
-    const blob = await compileHighResolutionExport(state);
-    const filename = generateExportFilename(state.mode);
+    const blob = await compileHighResolutionExport(state, undefined, opts);
+    const filename = generateExportFilename(state.mode, state, opts.format);
     triggerBlobDownload(blob, filename);
 
     showToast(`Exported "${filename}" (${state.sourceImage.width} × ${state.sourceImage.height} px)`, "success", 4000);

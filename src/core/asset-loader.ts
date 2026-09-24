@@ -57,17 +57,29 @@ export async function loadLogoAsset(
 export const loadOverlayAsset = loadLogoAsset;
 
 /**
- * Loads a user-uploaded image file with automatic EXIF orientation handling.
+ * Loads a user-uploaded image file with automatic EXIF orientation handling
+ * and full client-side HEIC/HEIF decoding fallback.
  */
 export async function loadSourceImage(file: File): Promise<SourceImage> {
-  if (!file.type.startsWith("image/") && !/\.(jpe?g|png|webp|avif|heic|gif)$/i.test(file.name)) {
+  const isHeic =
+    /\.(heic|heif)$/i.test(file.name) ||
+    file.type.toLowerCase().includes("heic") ||
+    file.type.toLowerCase().includes("heif");
+
+  if (
+    !file.type.startsWith("image/") &&
+    !isHeic &&
+    !/\.(jpe?g|png|webp|avif|heic|heif|gif|bmp|tiff?|svg)$/i.test(file.name)
+  ) {
     throw new Error(`"${file.name}" is not a recognized image format. Please select a valid photo.`);
   }
 
-  // Use createImageBitmap with imageOrientation: "from-image" for correct EXIF rotation
-  if (typeof createImageBitmap === "function") {
+  let targetBlob: Blob = file;
+
+  // Try native browser decode first (Safari supports HEIC natively; Chrome/Firefox use fallback)
+  if (!isHeic && typeof createImageBitmap === "function") {
     try {
-      const bitmap = await createImageBitmap(file, {
+      const bitmap = await createImageBitmap(targetBlob, {
         imageOrientation: "from-image",
       });
 
@@ -81,7 +93,7 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
       };
     } catch {
       try {
-        const bitmap = await createImageBitmap(file);
+        const bitmap = await createImageBitmap(targetBlob);
         return {
           bitmap,
           width: bitmap.width,
@@ -94,8 +106,50 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
     }
   }
 
+  // If HEIC/HEIF or native decode failed, try native decode once and fallback to client-side heic2any
+  if (isHeic) {
+    if (typeof createImageBitmap === "function") {
+      try {
+        const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+        return {
+          bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          aspectRatio: bitmap.width / bitmap.height,
+          filename: file.name,
+          mimeType: "image/heic",
+        };
+      } catch {}
+    }
+
+    try {
+      const heicModule = await import("heic2any");
+      const heic2any = heicModule.default || heicModule;
+      const converted = await heic2any({
+        blob: file,
+        toType: "image/png",
+        quality: 1.0,
+      });
+      targetBlob = Array.isArray(converted) ? converted[0] : converted;
+
+      if (typeof createImageBitmap === "function") {
+        const bitmap = await createImageBitmap(targetBlob);
+        return {
+          bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          aspectRatio: bitmap.width / bitmap.height,
+          filename: file.name,
+          mimeType: "image/png",
+        };
+      }
+    } catch (heicErr) {
+      console.warn("HEIC fallback conversion warning:", heicErr);
+    }
+  }
+
   // Fallback to HTMLImageElement
-  const objectUrl = URL.createObjectURL(file);
+  const objectUrl = URL.createObjectURL(targetBlob);
   try {
     const img = await loadImageElementFromUrl(objectUrl);
     return {
@@ -109,7 +163,7 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
     };
   } catch {
     URL.revokeObjectURL(objectUrl);
-    throw new Error(`Failed to decode image "${file.name}". The file may be corrupted.`);
+    throw new Error(`Failed to decode image "${file.name}". Please ensure it is a valid JPG, PNG, WEBP, or HEIC image.`);
   }
 }
 

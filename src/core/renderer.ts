@@ -1,4 +1,4 @@
-import type { AppMode, EditorState, PhotoGeometry } from "../types/index.ts";
+import type { AppMode, EditorState, ExportFormat, ExportOptions, PhotoGeometry } from "../types/index.ts";
 import { calculatePhotoGeometry, calculatePreviewBackingDimensions } from "./geometry.ts";
 import { applyColorPipelineToImageData, getColorPipelineTables } from "../image/lut.ts";
 import { renderDynamicFrame } from "./dynamic-frame-renderer.ts";
@@ -49,7 +49,7 @@ export function renderBrandingLayer(
     const logoAsset = state.photocard.useWhiteLogo ? state.logos.white : state.logos.default;
 
     if (style !== "none") {
-      // 1. Render dynamic frame (badge boxes for all frames are rendered here with full free dragging support)
+      // 1. Render dynamic frame (badge boxes for all frames are rendered here with full free dragging & rotation support)
       renderDynamicFrame(ctx, targetWidth, targetHeight, style, {
         badgePosition: state.photocard.badgePosition,
         customerReviewSwap: state.photocard.customerReviewSwap,
@@ -60,6 +60,8 @@ export function renderBrandingLayer(
         badgeScale: state.photocard.logoScale,
         logoFreePos: state.photocard.logoFreePos,
         reviewFreePos: state.photocard.reviewFreePos,
+        logoRotation: state.photocard.logoRotation,
+        reviewRotation: state.photocard.reviewRotation,
       });
     }
     // When frameStyle is "none", NO logo is rendered — pure photo only.
@@ -164,15 +166,23 @@ export function renderPreview(state: EditorState, ctxRef: RenderContext): PhotoG
 
 /**
  * Compiles and exports the composite image directly at the uploaded photo's original pixel dimensions.
- * The uploaded photograph defines the final output canvas size.
+ * Supports PNG (lossless), JPEG, and WebP formats with configurable quality.
  */
 export async function compileHighResolutionExport(
   state: EditorState,
-  onProgress?: (msg: string) => void
+  onProgress?: (msg: string) => void,
+  exportOptions?: ExportOptions
 ): Promise<Blob> {
   if (!state.sourceImage || !state.sourceImage.bitmap) {
     throw new Error("Cannot export: please upload a photograph first.");
   }
+
+  const format: ExportFormat = exportOptions?.format ?? "png";
+  const quality = Math.max(0.1, Math.min(1.0, exportOptions?.quality ?? 0.95));
+  const mimeType =
+    format === "jpeg" ? "image/jpeg" : format === "webp" ? "image/webp" : "image/png";
+  const formatLabel =
+    format === "jpeg" ? "JPEG" : format === "webp" ? "WebP" : "lossless PNG";
 
   const width = state.sourceImage.width;
   const height = state.sourceImage.height;
@@ -204,8 +214,12 @@ export async function compileHighResolutionExport(
   // 1. Calculate photo geometry
   const geometry = calculatePhotoGeometry(width, height, state.transform);
 
-  // 2. Clear canvas
+  // 2. Clear canvas (for JPEG, fill solid backdrop to avoid black alpha regions)
   ctx.clearRect(0, 0, width, height);
+  if (format === "jpeg") {
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, width, height);
+  }
 
   // 3. Draw original master photo at full resolution
   ctx.drawImage(
@@ -230,20 +244,27 @@ export async function compileHighResolutionExport(
   // 5. Render dynamic frame and logo on top
   renderBrandingLayer(ctx, state, width, height);
 
-  onProgress?.("Encoding lossless PNG...");
+  onProgress?.(`Encoding ${formatLabel}...`);
 
-  // 6. Convert to lossless PNG blob
+  // 6. Convert to target format blob
   let blob: Blob | null = null;
   if ("convertToBlob" in canvas && typeof canvas.convertToBlob === "function") {
-    blob = await canvas.convertToBlob({ type: "image/png" });
+    blob = await canvas.convertToBlob({
+      type: mimeType,
+      quality: format === "png" ? undefined : quality,
+    });
   } else if ("toBlob" in canvas && typeof (canvas as HTMLCanvasElement).toBlob === "function") {
     blob = await new Promise<Blob | null>((resolve) => {
-      (canvas as HTMLCanvasElement).toBlob((b) => resolve(b), "image/png");
+      (canvas as HTMLCanvasElement).toBlob(
+        (b) => resolve(b),
+        mimeType,
+        format === "png" ? undefined : quality
+      );
     });
   }
 
   if (!blob) {
-    throw new Error("Lossless PNG encoding failed.");
+    throw new Error(`${formatLabel} encoding failed.`);
   }
 
   return blob;
@@ -251,12 +272,16 @@ export async function compileHighResolutionExport(
 
 /**
  * Generates formatted filename:
- * - delivery-update-YYYYMMDD-HHmmss.png for Delivery Update frame
- * - customer-review-YYYYMMDD-HHmmss.png for Customer Review frame
- * - photocard-YYYYMMDD-HHmmss.png for other photocard frames
- * - photo-logo-YYYYMMDD-HHmmss.png for Normal Logo mode
+ * - delivery-update-YYYYMMDD-HHmmss.<ext> for Delivery Update frame
+ * - customer-review-YYYYMMDD-HHmmss.<ext> for Customer Review frame
+ * - photocard-YYYYMMDD-HHmmss.<ext> for other photocard frames
+ * - photo-logo-YYYYMMDD-HHmmss.<ext> for Normal Logo mode
  */
-export function generateExportFilename(mode: AppMode = "photocard", state?: EditorState): string {
+export function generateExportFilename(
+  mode: AppMode = "photocard",
+  state?: EditorState,
+  format: ExportFormat = "png"
+): string {
   const now = new Date();
   const pad = (n: number) => n.toString().padStart(2, "0");
   const yyyy = now.getFullYear();
@@ -275,7 +300,8 @@ export function generateExportFilename(mode: AppMode = "photocard", state?: Edit
     prefix = "delivery-update";
   }
 
-  return `${prefix}-${yyyy}${mm}${dd}-${hh}${min}${ss}.png`;
+  const ext = format === "jpeg" ? "jpg" : format === "webp" ? "webp" : "png";
+  return `${prefix}-${yyyy}${mm}${dd}-${hh}${min}${ss}.${ext}`;
 }
 
 /**

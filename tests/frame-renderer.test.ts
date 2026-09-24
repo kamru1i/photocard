@@ -13,6 +13,8 @@ function createMockContext() {
     calls,
     save: () => calls.push("save"),
     restore: () => calls.push("restore"),
+    translate: (x: number, y: number) => calls.push(`translate(${x},${y})`),
+    rotate: (rad: number) => calls.push(`rotate(${rad})`),
     beginPath: () => calls.push("beginPath"),
     closePath: () => calls.push("closePath"),
     stroke: () => calls.push("stroke"),
@@ -309,6 +311,51 @@ describe("Dynamic Frame Renderer", () => {
           badgeScale: 0.25,
         })
       ).not.toThrow();
+    });
+  });
+
+  describe("Badge Box Rotation & Vertical Edge Alignment", () => {
+    it("should allow 90-degree rotated badge to sit directly on left-middle and right-middle borders", () => {
+      const bounds = calculateBadgeBounds(
+        2000,
+        2000,
+        "left-middle",
+        "customer-review",
+        false,
+        3.5,
+        0.28,
+        null,
+        null,
+        270,
+        90
+      );
+
+      expect(bounds.length).toBe(2);
+      const logo = bounds.find((b) => b.type === "logo")!;
+      const review = bounds.find((b) => b.type === "review")!;
+
+      expect(logo.rotation).toBe(270);
+      expect(review.rotation).toBe(90);
+
+      // Unrotated badgeW is 739px (half-width 369.5px), whereas rotated 270/90 degrees has horizontal half-extent = badgeH / 2 (~81.5px).
+      // Thus logoCenterX sits right at the left border (~84px) and reviewCenterX sits right at the right border (~1916px) without clipping!
+      const logoCenterX = logo.x + logo.width / 2;
+      const reviewCenterX = review.x + review.width / 2;
+      expect(logoCenterX).toBeLessThan(90);
+      expect(reviewCenterX).toBeGreaterThan(1910);
+    });
+
+    it("should apply canvas rotation transform when rendering rotated Logo and Customer Review badges", () => {
+      const ctx = createMockContext();
+      renderDynamicFrame(ctx, 2000, 2000, "customer-review", {
+        badgePosition: "left-middle",
+        logoAsset: dummyLogo,
+        logoRotation: 270,
+        reviewRotation: 90,
+      });
+
+      const rotateCalls = (ctx as any).calls.filter((c: string) => c.startsWith("rotate("));
+      expect(rotateCalls.length).toBe(2);
     });
   });
 });

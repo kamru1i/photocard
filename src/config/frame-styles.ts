@@ -154,6 +154,8 @@ export const DEFAULT_PHOTOCARD_SETTINGS: Readonly<PhotoCardSettings> = Object.fr
   },
   logoFreePos: null,
   reviewFreePos: null,
+  logoRotation: 0,
+  reviewRotation: 0,
 });
 
 export const DEFAULT_NORMALLOGO_SETTINGS: Readonly<NormalLogoSettings> = Object.freeze({

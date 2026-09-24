@@ -1,4 +1,4 @@
-import type { AppMode, PhotoAdjustments, TransformState } from "../types/index.ts";
+import type { AppMode, ExportFormat, ExportOptions, PhotoAdjustments, TransformState } from "../types/index.ts";
 import { DEFAULT_ADJUSTMENTS, DEFAULT_TRANSFORM, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from "../config/frame-styles.ts";
 
 export interface ControlsOptions {
@@ -8,7 +8,7 @@ export interface ControlsOptions {
   onAdjustmentsChange: (adjustments: PhotoAdjustments) => void;
   onZoomChange: (zoom: number) => void;
   onReset: () => void;
-  onExport: () => void;
+  onExport: (options: ExportOptions) => void;
 }
 
 export class ControlsManager {
@@ -18,12 +18,19 @@ export class ControlsManager {
   private onAdjustmentsChange: (adjustments: PhotoAdjustments) => void;
   private onZoomChange: (zoom: number) => void;
   private onReset: () => void;
-  private onExport: () => void;
+  private onExport: (options: ExportOptions) => void;
+
+  private exportFormat: ExportFormat = "png";
+  private exportQuality = 0.95;
 
   private zoomInput!: HTMLInputElement;
   private zoomValueEl!: HTMLElement;
   private adjustmentInputs = new Map<keyof PhotoAdjustments, { input: HTMLInputElement; valueEl: HTMLElement }>();
   private downloadButton!: HTMLButtonElement;
+  private qualityGroupEl!: HTMLElement;
+  private qualityInput!: HTMLInputElement;
+  private qualityValueEl!: HTMLElement;
+  private adjustmentsTabPanel!: HTMLElement;
 
   constructor(options: ControlsOptions) {
     this.container = options.containerElement;
@@ -38,74 +45,128 @@ export class ControlsManager {
     this.bindEvents();
   }
 
+  public getExportOptions(): ExportOptions {
+    return {
+      format: this.exportFormat,
+      quality: this.exportQuality,
+    };
+  }
+
+  public setAdjustmentsTabVisible(visible: boolean): void {
+    this.adjustmentsTabPanel?.classList.toggle("hidden", !visible);
+  }
+
   private render(): void {
     this.container.innerHTML = `
       <div class="controls-panel">
-        <!-- Section: Composition / Zoom -->
-        <div class="control-section">
-          <div class="section-title">
-            <span>Composition</span>
-            <button type="button" class="btn-text-sm" id="btn-reset-zoom" title="Reset Zoom">Reset</button>
-          </div>
-
-          <div class="control-group">
-            <div class="control-header">
-              <label for="slider-zoom" class="control-name">Zoom</label>
-              <span class="control-val" id="val-zoom">${this.transform.zoom.toFixed(2)}×</span>
+        <!-- Tab 2 Content: Composition, Light & Exposure, Color & Temperature -->
+        <div id="adjustments-tab-panel" class="adjustments-tab-panel">
+          <!-- Section: Composition / Zoom -->
+          <div class="control-section">
+            <div class="section-title">
+              <span>Composition</span>
+              <button type="button" class="btn-text-sm" id="btn-reset-zoom" title="Reset Zoom">Reset</button>
             </div>
-            <input
-              type="range"
-              id="slider-zoom"
-              min="${ZOOM_MIN}"
-              max="${ZOOM_MAX}"
-              step="${ZOOM_STEP}"
-              value="${this.transform.zoom}"
-              class="range-slider"
-              aria-label="Image Zoom"
-            />
-            <div class="slider-ticks">
-              <span>1× (Cover)</span>
-              <span>2.5×</span>
-              <span>5×</span>
+
+            <div class="control-group">
+              <div class="control-header">
+                <label for="slider-zoom" class="control-name">Zoom</label>
+                <span class="control-val" id="val-zoom">${this.transform.zoom.toFixed(2)}×</span>
+              </div>
+              <input
+                type="range"
+                id="slider-zoom"
+                min="${ZOOM_MIN}"
+                max="${ZOOM_MAX}"
+                step="${ZOOM_STEP}"
+                value="${this.transform.zoom}"
+                class="range-slider"
+                aria-label="Image Zoom"
+              />
+              <div class="slider-ticks">
+                <span>1× (Cover)</span>
+                <span>2.5×</span>
+                <span>5×</span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Section: Tone & Exposure -->
-        <div class="control-section">
-          <div class="section-title">
-            <span>Tone Curves &amp; Light</span>
-            <button type="button" class="btn-text-sm" id="btn-reset-tone" title="Reset Tone Controls">Reset</button>
+          <!-- Section: Light & Exposure (renamed to avoid conflict with RGB Tone Curves tab) -->
+          <div class="control-section">
+            <div class="section-title">
+              <span>Light &amp; Exposure</span>
+              <button type="button" class="btn-text-sm" id="btn-reset-tone" title="Reset Light & Exposure Controls">Reset</button>
+            </div>
+
+            ${this.renderSlider("brightness", "Brightness", -100, 100, "")}
+            ${this.renderSlider("contrast", "Contrast", -100, 100, "")}
+            ${this.renderSlider("shadows", "Shadows", -100, 100, "")}
+            ${this.renderSlider("midtones", "Midtones", -100, 100, "")}
+            ${this.renderSlider("highlights", "Highlights", -100, 100, "")}
           </div>
 
-          ${this.renderSlider("brightness", "Brightness", -100, 100, "")}
-          ${this.renderSlider("contrast", "Contrast", -100, 100, "")}
-          ${this.renderSlider("shadows", "Shadows", -100, 100, "")}
-          ${this.renderSlider("midtones", "Midtones", -100, 100, "")}
-          ${this.renderSlider("highlights", "Highlights", -100, 100, "")}
-        </div>
+          <!-- Section: Color & Temperature -->
+          <div class="control-section">
+            <div class="section-title">
+              <span>Color &amp; Temperature</span>
+              <button type="button" class="btn-text-sm" id="btn-reset-color" title="Reset Color Controls">Reset</button>
+            </div>
 
-        <!-- Section: Color & Atmosphere -->
-        <div class="control-section">
-          <div class="section-title">
-            <span>Color &amp; Temperature</span>
-            <button type="button" class="btn-text-sm" id="btn-reset-color" title="Reset Color Controls">Reset</button>
+            ${this.renderSlider("saturation", "Saturation", -100, 100, "")}
+            ${this.renderSlider("warmth", "Warmth", -100, 100, "Cool / Warm")}
+            ${this.renderSlider("tint", "Tint", -100, 100, "Green / Magenta")}
           </div>
 
-          ${this.renderSlider("saturation", "Saturation", -100, 100, "")}
-          ${this.renderSlider("warmth", "Warmth", -100, 100, "Cool / Warm")}
-          ${this.renderSlider("tint", "Tint", -100, 100, "Green / Magenta")}
+          <div class="control-group" style="margin-top: 8px;">
+            <button type="button" id="btn-reset-all" class="btn-secondary w-full">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                <path d="M3 3v5h5"/>
+              </svg>
+              Reset All Adjustments
+            </button>
+          </div>
         </div>
 
-        <!-- Actions -->
-        <div class="control-actions">
-          <button type="button" id="btn-reset-all" class="btn-secondary w-full">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
-              <path d="M3 3v5h5"/>
-            </svg>
-            Reset All Adjustments
-          </button>
+        <!-- Persistent Export Section (Always visible across tabs) -->
+        <div class="control-actions export-panel" id="export-section-panel">
+          <div class="export-format-box">
+            <div class="control-header" style="margin-bottom: 6px;">
+              <label class="control-name">Export Image Format</label>
+              <span class="control-hint">Full Master Resolution</span>
+            </div>
+            <div class="export-format-grid" role="radiogroup" aria-label="Export Image Format">
+              <button type="button" class="export-fmt-btn active" data-fmt="png" id="fmt-btn-png">
+                <span class="fmt-title">PNG</span>
+                <span class="fmt-sub">Lossless</span>
+              </button>
+              <button type="button" class="export-fmt-btn" data-fmt="jpeg" id="fmt-btn-jpeg">
+                <span class="fmt-title">JPG</span>
+                <span class="fmt-sub">Compact</span>
+              </button>
+              <button type="button" class="export-fmt-btn" data-fmt="webp" id="fmt-btn-webp">
+                <span class="fmt-title">WebP</span>
+                <span class="fmt-sub">Modern HD</span>
+              </button>
+            </div>
+
+            <div class="control-group hidden" id="export-quality-group" style="margin-top: 10px;">
+              <div class="control-header">
+                <label for="slider-export-quality" class="control-name">Compression Quality</label>
+                <span class="control-val" id="val-export-quality">${Math.round(this.exportQuality * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                id="slider-export-quality"
+                min="50"
+                max="100"
+                step="1"
+                value="${Math.round(this.exportQuality * 100)}"
+                class="range-slider"
+                aria-label="Export Compression Quality"
+              />
+            </div>
+          </div>
 
           <button type="button" id="btn-download" class="btn-primary w-full" disabled>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -119,9 +180,13 @@ export class ControlsManager {
       </div>
     `;
 
+    this.adjustmentsTabPanel = this.container.querySelector("#adjustments-tab-panel") as HTMLElement;
     this.zoomInput = this.container.querySelector("#slider-zoom") as HTMLInputElement;
     this.zoomValueEl = this.container.querySelector("#val-zoom") as HTMLElement;
     this.downloadButton = this.container.querySelector("#btn-download") as HTMLButtonElement;
+    this.qualityGroupEl = this.container.querySelector("#export-quality-group") as HTMLElement;
+    this.qualityInput = this.container.querySelector("#slider-export-quality") as HTMLInputElement;
+    this.qualityValueEl = this.container.querySelector("#val-export-quality") as HTMLElement;
 
     // Cache slider elements
     const keys: (keyof PhotoAdjustments)[] = [
@@ -228,9 +293,35 @@ export class ControlsManager {
       this.onReset();
     });
 
+    // Export Format selection buttons
+    const fmtBtns = this.container.querySelectorAll(".export-fmt-btn");
+    fmtBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const fmt = btn.getAttribute("data-fmt") as ExportFormat;
+        if (fmt) {
+          this.exportFormat = fmt;
+          fmtBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-fmt") === fmt));
+          this.qualityGroupEl?.classList.toggle("hidden", fmt === "png");
+          this.refreshDownloadLabel();
+        }
+      });
+    });
+
+    // Export Quality slider
+    this.qualityInput?.addEventListener("input", () => {
+      const val = parseInt(this.qualityInput.value, 10);
+      this.exportQuality = val / 100;
+      if (this.qualityValueEl) {
+        this.qualityValueEl.textContent = `${val}%`;
+      }
+    });
+
     // Download action
     this.downloadButton.addEventListener("click", () => {
-      this.onExport();
+      this.onExport({
+        format: this.exportFormat,
+        quality: this.exportQuality,
+      });
     });
   }
 
@@ -260,6 +351,34 @@ export class ControlsManager {
     });
   }
 
+  private lastExportMeta: {
+    hasImage: boolean;
+    photoWidth?: number;
+    photoHeight?: number;
+    isExporting: boolean;
+    mode: AppMode;
+  } = {
+    hasImage: false,
+    isExporting: false,
+    mode: "photocard",
+  };
+
+  private refreshDownloadLabel(): void {
+    const { hasImage, photoWidth, photoHeight, isExporting, mode } = this.lastExportMeta;
+    const textEl = this.container.querySelector("#btn-download-text");
+    if (!textEl) return;
+
+    const fmtTag = this.exportFormat === "jpeg" ? "JPG" : this.exportFormat.toUpperCase();
+    if (isExporting) {
+      textEl.textContent = `Exporting ${fmtTag}...`;
+    } else if (hasImage && photoWidth && photoHeight) {
+      const label = mode === "photocard" ? `Download ${fmtTag}` : `Download Branded ${fmtTag}`;
+      textEl.textContent = `${label} (${photoWidth} × ${photoHeight} px)`;
+    } else {
+      textEl.textContent = `Upload photo to export (${fmtTag})`;
+    }
+  }
+
   public updateExportState(
     hasImage: boolean,
     photoWidth?: number,
@@ -267,17 +386,8 @@ export class ControlsManager {
     isExporting = false,
     mode: AppMode = "photocard"
   ): void {
+    this.lastExportMeta = { hasImage, photoWidth, photoHeight, isExporting, mode };
     this.downloadButton.disabled = !hasImage || isExporting;
-    const textEl = this.container.querySelector("#btn-download-text");
-    if (!textEl) return;
-
-    if (isExporting) {
-      textEl.textContent = "Exporting lossless PNG...";
-    } else if (hasImage && photoWidth && photoHeight) {
-      const label = mode === "photocard" ? "Download PhotoCard" : "Download Branded Photo";
-      textEl.textContent = `${label} (${photoWidth} × ${photoHeight} px)`;
-    } else {
-      textEl.textContent = "Upload photo to export";
-    }
+    this.refreshDownloadLabel();
   }
 }

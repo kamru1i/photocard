@@ -70,7 +70,18 @@ export interface PhotoCardSettings {
   shadow: LogoShadowConfig;
   logoFreePos: LogoFreePosition | null; // free drag coordinate on canvas (null = perimeter preset)
   reviewFreePos: LogoFreePosition | null; // free drag coordinate for customer review badge
+  logoRotation: number; // badge rotation in degrees (0, 90, 180, 270, etc.)
+  reviewRotation: number; // review badge rotation in degrees
 }
+
+export type ExportFormat = "png" | "jpeg" | "webp";
+
+export interface ExportOptions {
+  format: ExportFormat;
+  quality: number; // 0.1 to 1.0 (for jpeg and webp)
+}
+
+export type SidebarTab = "frame" | "adjustments" | "curves";
 
 export interface NormalLogoSettings {
   placement: LogoPlacement | LogoSide;

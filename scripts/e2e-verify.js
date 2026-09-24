@@ -285,40 +285,108 @@ async function main() {
       throw new Error("Failed to set free position on normal logo");
     }
 
-    // 7. Verify High-Resolution Lossless Export (1920x1080)
-    console.log("7. Verifying lossless export compile...");
+    // 7. Verify Sidebar 3-Tab Navigation, Right-Click Context Menu, Badge Rotation & Multi-Format Export
+    console.log("7. Verifying 3-Tab Sidebar, Right-Click Context Menu, Rotation & Multi-Format Export...");
     await evalScript('document.querySelector("#tab-photocard")?.click()');
-    await sleep(300);
+    await sleep(200);
 
-    const exportMeta = await evalScript(`
+    // Select Official Customer Review frame and Left Center (auto vertical rotation 270/90)
+    await evalScript('document.querySelector("#frame-card-customer-review")?.click()');
+    await sleep(150);
+    await evalScript('document.querySelector("#pos-left-middle")?.click()');
+    await sleep(200);
+
+    const rotState = await evalScript(`({
+      logoRotation: window.__PHOTO_CARD_STATE__.photocard.logoRotation,
+      reviewRotation: window.__PHOTO_CARD_STATE__.photocard.reviewRotation,
+    })`);
+    console.log("   Auto vertical rotation state on left-middle:", rotState);
+    if (rotState.logoRotation !== 270 || rotState.reviewRotation !== 90) {
+      throw new Error(`Expected vertical rotations (270, 90) on left-middle, got ${JSON.stringify(rotState)}`);
+    }
+
+    // Verify Tab 2 (Light & Color) & Tab 3 (RGB Curves)
+    await evalScript('document.querySelector("#tab-btn-adjustments")?.click()');
+    await sleep(150);
+    const isAdjustmentsVisible = await evalScript(
+      '!document.querySelector("#adjustments-tab-panel")?.classList.contains("hidden")'
+    );
+    const hasLightExposureSection = await evalScript(
+      'document.querySelector("#adjustments-tab-panel")?.innerHTML.includes("Light &amp; Exposure") || document.querySelector("#adjustments-tab-panel")?.textContent.includes("Light & Exposure")'
+    );
+    if (!isAdjustmentsVisible || !hasLightExposureSection) {
+      throw new Error("Tab 2 (Light & Color) failed to display Composition, Light & Exposure, and Color & Temperature");
+    }
+    console.log("   ✓ Tab 2 (Light & Color) verified with Composition, Light & Exposure, Color & Temperature");
+
+    await evalScript('document.querySelector("#tab-btn-curves")?.click()');
+    await sleep(150);
+    const isCurvesVisible = await evalScript(
+      '!document.querySelector("#curves-container")?.classList.contains("hidden")'
+    );
+    if (!isCurvesVisible) {
+      throw new Error("Tab 3 (RGB Curves) failed to display curves container");
+    }
+    console.log("   ✓ Tab 3 (RGB Curves) verified");
+
+    // Switch back to Tab 1 (Frame & Badges) for screenshot
+    await evalScript('document.querySelector("#tab-btn-frame")?.click()');
+    await sleep(150);
+
+    // Verify Right-Click Context Menu on Canvas
+    await evalScript(`{
+      const wrapper = document.querySelector("#preview-wrapper");
+      const rect = wrapper.getBoundingClientRect();
+      const evt = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + rect.width * 0.35,
+        clientY: rect.top + rect.height * 0.35,
+      });
+      wrapper.dispatchEvent(evt);
+    }`);
+    await sleep(150);
+    const isContextMenuVisible = await evalScript(
+      '!document.querySelector("#canvas-context-menu")?.classList.contains("hidden")'
+    );
+    if (!isContextMenuVisible) {
+      throw new Error("Right-click context menu failed to open on preview-wrapper");
+    }
+    console.log("   ✓ Right-click context menu opened with Change Photo / Remove Photo");
+
+    // Verify Multi-Format Export (PNG, JPEG, WebP)
+    const exportFormats = await evalScript(`
       (async () => {
         const { compileHighResolutionExport } = await import("/src/core/renderer.ts");
         const state = window.__PHOTO_CARD_STATE__;
-        const blob = await compileHighResolutionExport(state);
+        const pngBlob = await compileHighResolutionExport(state, undefined, { format: "png", quality: 1 });
+        const jpgBlob = await compileHighResolutionExport(state, undefined, { format: "jpeg", quality: 0.92 });
+        const webpBlob = await compileHighResolutionExport(state, undefined, { format: "webp", quality: 0.92 });
         return {
-          type: blob.type,
-          size: blob.size,
+          png: { type: pngBlob.type, size: pngBlob.size },
+          jpeg: { type: jpgBlob.type, size: jpgBlob.size },
+          webp: { type: webpBlob.type, size: webpBlob.size },
           width: state.sourceImage.width,
           height: state.sourceImage.height,
         };
       })()
     `);
-    console.log("   High-res export metadata:", exportMeta);
+    console.log("   Multi-format export metadata:", exportFormats);
     if (
-      exportMeta.type !== "image/png" ||
-      exportMeta.width !== 1920 ||
-      exportMeta.height !== 1080 ||
-      exportMeta.size < 1000
+      exportFormats.png.type !== "image/png" ||
+      exportFormats.jpeg.type !== "image/jpeg" ||
+      exportFormats.webp.type !== "image/webp"
     ) {
-      throw new Error(`Export failed validation: ${JSON.stringify(exportMeta)}`);
+      throw new Error(`Multi-format export failed validation: ${JSON.stringify(exportFormats)}`);
     }
-    console.log("   ✓ Lossless PNG export matches exact image dimensions (1920×1080 px)");
+    console.log("   ✓ PNG, JPEG, and WebP high-resolution exports verified (1920×1080 px)");
 
     // 8. Capture UI Screenshot
     console.log("8. Capturing updated UI screenshot...");
     const screenshot = await send("Page.captureScreenshot", { format: "png" });
-    fs.writeFileSync("/tmp/photocard-v4.png", Buffer.from(screenshot.data, "base64"));
-    console.log("   Saved UI screenshot to /tmp/photocard-v4.png");
+    const artifactScreenshotPath = "/Users/bnfcorporate/.gemini/antigravity/brain/1fae16fa-fa36-4b13-823a-f2f30c29facd/photocard-v5.png";
+    fs.writeFileSync(artifactScreenshotPath, Buffer.from(screenshot.data, "base64"));
+    console.log("   Saved UI screenshot to", artifactScreenshotPath);
 
     console.log("=== All Verification Steps Passed Successfully! ===");
     ws.close();

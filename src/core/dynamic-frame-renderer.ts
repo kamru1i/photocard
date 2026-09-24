@@ -11,6 +11,8 @@ export interface DynamicFrameOptions {
   badgeScale?: number; // e.g. 0.28
   logoFreePos?: LogoFreePosition | null;
   reviewFreePos?: LogoFreePosition | null;
+  logoRotation?: number; // degrees
+  reviewRotation?: number; // degrees
 }
 
 export interface BadgeBoxBounds {
@@ -19,6 +21,7 @@ export interface BadgeBoxBounds {
   width: number;
   height: number;
   type: "logo" | "review";
+  rotation: number;
 }
 
 /**
@@ -33,7 +36,9 @@ export function calculateBadgeBounds(
   marginPercent = 3.5,
   badgeScale = 0.28,
   logoFreePos?: LogoFreePosition | null,
-  reviewFreePos?: LogoFreePosition | null
+  reviewFreePos?: LogoFreePosition | null,
+  logoRotation = 0,
+  reviewRotation = 0
 ): BadgeBoxBounds[] {
   if (style === "none") return [];
 
@@ -46,9 +51,10 @@ export function calculateBadgeBounds(
   const badgeW = Math.max(120, Math.round(minDim * badgeScale * scaleFactor));
   const badgeH = Math.max(34, Math.round(badgeW * (isReview ? 0.22 : 0.26)));
 
-  function getCoordsForPos(pos: BadgePosition): { x: number; y: number } {
+  function getCoordsForPos(pos: BadgePosition, rot = 0): { x: number; y: number } {
     const maxX = Math.max(2, width - badgeW - 2);
     const maxY = Math.max(2, height - badgeH - 2);
+    const isVerticalRot = Math.abs(Math.sin((rot * Math.PI) / 180)) > 0.7;
 
     switch (pos) {
       case "top-middle":
@@ -66,12 +72,26 @@ export function calculateBadgeBounds(
         };
 
       case "left-middle":
+        if (isVerticalRot) {
+          const cx = Math.max(Math.round(badgeH / 2) + 2, baseMargin);
+          return {
+            x: Math.round(cx - badgeW / 2),
+            y: Math.round((height - badgeH) / 2),
+          };
+        }
         return {
           x: Math.max(2, Math.min(maxX, baseMargin + Math.round(minDim * 0.015))),
           y: Math.round((height - badgeH) / 2),
         };
 
       case "right-middle":
+        if (isVerticalRot) {
+          const cx = Math.min(width - Math.round(badgeH / 2) - 2, width - baseMargin);
+          return {
+            x: Math.round(cx - badgeW / 2),
+            y: Math.round((height - badgeH) / 2),
+          };
+        }
         return {
           x: Math.max(2, Math.min(maxX, width - badgeW - baseMargin - Math.round(minDim * 0.015))),
           y: Math.round((height - badgeH) / 2),
@@ -134,12 +154,22 @@ export function calculateBadgeBounds(
     }
   }
 
-  function getFreeCoords(pos: LogoFreePosition): { x: number; y: number } {
-    const targetX = Math.round(width * (pos.xPercent / 100) - badgeW / 2);
-    const targetY = Math.round(height * (pos.yPercent / 100) - badgeH / 2);
+  function getFreeCoords(pos: LogoFreePosition, rot = 0): { x: number; y: number } {
+    const rad = (rot * Math.PI) / 180;
+    const cos = Math.abs(Math.cos(rad));
+    const sin = Math.abs(Math.sin(rad));
+    const halfExtentX = (badgeW * cos + badgeH * sin) / 2;
+    const halfExtentY = (badgeW * sin + badgeH * cos) / 2;
+
+    const targetCx = width * (pos.xPercent / 100);
+    const targetCy = height * (pos.yPercent / 100);
+
+    const clampedCx = Math.max(2 + halfExtentX, Math.min(width - 2 - halfExtentX, targetCx));
+    const clampedCy = Math.max(2 + halfExtentY, Math.min(height - 2 - halfExtentY, targetCy));
+
     return {
-      x: Math.max(2, Math.min(width - badgeW - 2, targetX)),
-      y: Math.max(2, Math.min(height - badgeH - 2, targetY)),
+      x: Math.round(clampedCx - badgeW / 2),
+      y: Math.round(clampedCy - badgeH / 2),
     };
   }
 
@@ -147,26 +177,26 @@ export function calculateBadgeBounds(
     const posA = position;
     const posB = getOppositePos(position);
 
-    const coordsA = getCoordsForPos(posA);
-    const coordsB = getCoordsForPos(posB);
+    const logoPos = swap ? posB : posA;
+    const reviewPos = swap ? posA : posB;
 
-    const defaultLogoCoords = swap ? coordsB : coordsA;
-    const defaultReviewCoords = swap ? coordsA : coordsB;
+    const defaultLogoCoords = getCoordsForPos(logoPos, logoRotation);
+    const defaultReviewCoords = getCoordsForPos(reviewPos, reviewRotation);
 
-    const logoCoords = logoFreePos ? getFreeCoords(logoFreePos) : defaultLogoCoords;
-    const reviewCoords = reviewFreePos ? getFreeCoords(reviewFreePos) : defaultReviewCoords;
+    const logoCoords = logoFreePos ? getFreeCoords(logoFreePos, logoRotation) : defaultLogoCoords;
+    const reviewCoords = reviewFreePos ? getFreeCoords(reviewFreePos, reviewRotation) : defaultReviewCoords;
 
     return [
-      { x: logoCoords.x, y: logoCoords.y, width: badgeW, height: badgeH, type: "logo" },
-      { x: reviewCoords.x, y: reviewCoords.y, width: badgeW, height: badgeH, type: "review" },
+      { x: logoCoords.x, y: logoCoords.y, width: badgeW, height: badgeH, type: "logo", rotation: logoRotation },
+      { x: reviewCoords.x, y: reviewCoords.y, width: badgeW, height: badgeH, type: "review", rotation: reviewRotation },
     ];
   }
 
   // Single badge frames (Delivery Update family & minimal frames)
-  const defaultCoords = getCoordsForPos(position);
-  const logoCoords = logoFreePos ? getFreeCoords(logoFreePos) : defaultCoords;
+  const defaultCoords = getCoordsForPos(position, logoRotation);
+  const logoCoords = logoFreePos ? getFreeCoords(logoFreePos, logoRotation) : defaultCoords;
 
-  return [{ x: logoCoords.x, y: logoCoords.y, width: badgeW, height: badgeH, type: "logo" }];
+  return [{ x: logoCoords.x, y: logoCoords.y, width: badgeW, height: badgeH, type: "logo", rotation: logoRotation }];
 }
 
 /**
@@ -338,12 +368,14 @@ function renderDeliveryFrame(
     options.marginPercent,
     options.badgeScale,
     options.logoFreePos,
-    options.reviewFreePos
+    options.reviewFreePos,
+    options.logoRotation,
+    options.reviewRotation
   );
 
   if (badges.length > 0) {
     const b = badges[0];
-    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke, options.logoAsset, options.useWhiteLogo);
+    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke, options.logoAsset, options.useWhiteLogo, b.rotation);
   }
 }
 
@@ -391,14 +423,16 @@ function renderCustomerReviewFrame(
     options.marginPercent,
     options.badgeScale,
     options.logoFreePos,
-    options.reviewFreePos
+    options.reviewFreePos,
+    options.logoRotation,
+    options.reviewRotation
   );
 
   badges.forEach((b) => {
     if (b.type === "logo") {
-      renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke, options.logoAsset, options.useWhiteLogo);
+      renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke, options.logoAsset, options.useWhiteLogo, b.rotation);
     } else if (b.type === "review") {
-      renderCustomerReviewBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke);
+      renderCustomerReviewBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke, b.rotation);
     }
   });
 }
@@ -445,11 +479,13 @@ function renderDeliveryDoubleFrame(
     options.marginPercent,
     options.badgeScale,
     options.logoFreePos,
-    options.reviewFreePos
+    options.reviewFreePos,
+    options.logoRotation,
+    options.reviewRotation
   );
   if (badges.length > 0) {
     const b = badges[0];
-    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, options.logoAsset, options.useWhiteLogo);
+    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, options.logoAsset, options.useWhiteLogo, b.rotation);
   }
 }
 
@@ -495,14 +531,16 @@ function renderCustomerReviewDoubleFrame(
     options.marginPercent,
     options.badgeScale,
     options.logoFreePos,
-    options.reviewFreePos
+    options.reviewFreePos,
+    options.logoRotation,
+    options.reviewRotation
   );
 
   badges.forEach((b) => {
     if (b.type === "logo") {
-      renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, options.logoAsset, options.useWhiteLogo);
+      renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, options.logoAsset, options.useWhiteLogo, b.rotation);
     } else if (b.type === "review") {
-      renderCustomerReviewBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick);
+      renderCustomerReviewBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, b.rotation);
     }
   });
 }
@@ -529,12 +567,14 @@ function renderMinimalFrameBadgeBox(
     options.marginPercent,
     options.badgeScale,
     options.logoFreePos,
-    options.reviewFreePos
+    options.reviewFreePos,
+    options.logoRotation,
+    options.reviewRotation
   );
 
   if (badges.length > 0) {
     const b = badges[0];
-    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, borderColor, stroke, options.logoAsset, options.useWhiteLogo);
+    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, borderColor, stroke, options.logoAsset, options.useWhiteLogo, b.rotation);
   }
 }
 
@@ -550,9 +590,18 @@ function renderLogoBadgeBox(
   borderColor: string,
   stroke: number,
   logoAsset?: LogoAsset | null,
-  useWhite = false
+  useWhite = false,
+  rotation = 0
 ): void {
   ctx.save();
+
+  if (rotation !== 0) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate((rotation * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+  }
 
   // Subtle capsule shadow
   ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
@@ -607,9 +656,18 @@ function renderCustomerReviewBadgeBox(
   w: number,
   h: number,
   borderColor: string,
-  stroke: number
+  stroke: number,
+  rotation = 0
 ): void {
   ctx.save();
+
+  if (rotation !== 0) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate((rotation * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+  }
 
   // Subtle capsule shadow
   ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
