@@ -1,66 +1,102 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Instant high-resolution client-side delivery update and photo card generator."
+      content="PhotoCard Studio — 100% client-side social media photo enhancer, custom branding frame builder, RGB curves editor, and batch ZIP exporter."
     />
-    <title>PhotoCard</title>
+    <title>PhotoCard Studio</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230ea5e9'/%3E%3Crect x='6' y='6' width='20' height='20' rx='4' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3Ccircle cx='12' cy='12' r='2' fill='%23ffffff'/%3E%3Cpolyline points='25 21 19 15 9 25' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="/src/styles/app.css" />
   </head>
   <body>
     <!-- App Header -->
     <header class="app-header">
       <div class="brand-section">
-        <div class="brand-icon">
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.5"
-          >
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="18" height="18" rx="4" />
             <circle cx="8.5" cy="8.5" r="1.5" />
             <polyline points="21 15 16 10 5 21" />
           </svg>
         </div>
-        <div>
+        <div class="brand-text">
           <h1 class="brand-title">PhotoCard</h1>
+          <span class="brand-subtitle">Studio</span>
         </div>
         <span class="brand-badge">by Kamrul I</span>
       </div>
 
-      <!-- Photo Action Bar in Header (Unobscured Canvas View) -->
+      <!-- Active Photo Action Bar -->
       <div class="header-photo-bar hidden" id="canvas-toolbar">
-        <span class="canvas-badge" id="canvas-info-badge">2610 × 2610 px</span>
-        <span class="header-context-hint" title="Right-click anywhere on the photo for quick options">🖱️ Right-click photo for options</span>
+        <span class="canvas-badge" id="canvas-info-badge">1920 × 1080 px</span>
+        <span class="header-divider"></span>
+        <button type="button" class="btn-toolbar" id="btn-add-batch" title="Add more photos for batch ZIP export">
+          + Add Photos
+        </button>
         <button type="button" class="btn-toolbar" id="btn-replace-photo">
-          Change Photo
+          Change
         </button>
         <button type="button" class="btn-toolbar danger" id="btn-remove-photo">
           Remove
         </button>
       </div>
 
-      <div class="header-status">
-        <div
-          class="status-indicator"
-          title="Fully client-side & origin-clean"
-        ></div>
-        <span>100% Client-Side • Multi-Format HD</span>
+      <div class="header-actions">
+        <div class="header-status" title="All image editing runs locally in your browser">
+          <span class="status-indicator"></span>
+          <span>100% Client-Side</span>
+        </div>
+        <button
+          type="button"
+          class="icon-btn"
+          id="btn-theme-toggle"
+          title="Toggle Dark / Light Theme"
+          aria-label="Toggle color theme"
+        >
+          <span id="theme-icon-slot"></span>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          id="btn-shortcuts"
+          title="Keyboard Shortcuts (?)"
+          aria-label="Open keyboard shortcuts"
+        >
+          <span class="shortcuts-q">?</span>
+        </button>
       </div>
     </header>
 
-    <!-- Main Workspace & Controls -->
+    <!-- Main Workspace & Sidebar -->
     <main class="app-layout">
       <!-- Workspace / Canvas Area -->
       <section class="workspace-container" id="workspace">
+        <!-- Batch Processing Filmstrip (shown when 2+ photos queued) -->
+        <div class="batch-filmstrip hidden" id="batch-filmstrip" aria-label="Batch Photo Queue">
+          <div class="batch-filmstrip-header">
+            <span class="batch-count-label" id="batch-count-label">Batch Queue (0)</span>
+            <div class="batch-filmstrip-actions">
+              <button type="button" class="btn-text-sm" id="btn-batch-add-more">+ Add More</button>
+              <button type="button" class="btn-text-sm danger-text" id="btn-batch-clear">Clear Queue</button>
+            </div>
+          </div>
+          <div class="batch-thumbs-row" id="batch-thumbs-row"></div>
+        </div>
+
         <div class="preview-wrapper" id="preview-wrapper">
-          <!-- Preview Canvas (100% unobscured full photo view) -->
           <canvas
             id="preview-canvas"
             class="preview-canvas"
@@ -68,26 +104,33 @@
             height="800"
           ></canvas>
 
-          <!-- Custom Right-Click Context Menu for Photo Actions -->
+          <!-- Custom Right-Click Context Menu -->
           <div id="canvas-context-menu" class="canvas-context-menu hidden" role="menu" aria-label="Photo Context Menu">
             <div class="context-menu-header" id="ctx-menu-dimensions">Photo Actions</div>
             <button type="button" class="context-menu-item" id="ctx-replace-photo" role="menuitem">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                 <polyline points="17 8 12 3 7 8"/>
                 <line x1="12" y1="3" x2="12" y2="15"/>
               </svg>
               <span>Change Photo...</span>
             </button>
+            <button type="button" class="context-menu-item" id="ctx-copy-image" role="menuitem">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <span>Copy Image to Clipboard</span>
+            </button>
             <button type="button" class="context-menu-item" id="ctx-reset-framing" role="menuitem">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
                 <path d="M3 3v5h5"/>
               </svg>
               <span>Reset Framing &amp; Adjustments</span>
             </button>
             <button type="button" class="context-menu-item" id="ctx-quick-export" role="menuitem">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="15" x2="12" y2="3"/>
@@ -96,7 +139,7 @@
             </button>
             <div class="context-menu-divider"></div>
             <button type="button" class="context-menu-item danger" id="ctx-remove-photo" role="menuitem">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="3 6 5 6 21 6"/>
                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
               </svg>
@@ -104,51 +147,121 @@
             </button>
           </div>
 
-          <!-- Upload Dropzone (displayed when no image loaded) -->
-          <div class="dropzone-overlay" id="dropzone">
+          <!-- Upload Dropzone -->
+          <div
+            class="dropzone-overlay"
+            id="dropzone"
+            role="button"
+            tabindex="0"
+            aria-label="Upload photo or select a sample photo"
+          >
             <div class="dropzone-icon">
-              <svg
-                width="32"
-                height="32"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <polyline points="17 8 12 3 7 8" />
                 <line x1="12" y1="3" x2="12" y2="15" />
               </svg>
             </div>
-            <h2 class="dropzone-title">Upload Photo</h2>
+            <h2 class="dropzone-title">Drop photos to edit &amp; brand</h2>
             <p class="dropzone-subtitle">
-              Drag and drop delivery photo here, click to browse, or paste with
+              Drag one or multiple photos here, click to browse, or paste with
               <kbd>Ctrl+V</kbd> / <kbd>Cmd+V</kbd>
             </p>
             <div class="dropzone-hints">
-              <span>Supports JPG, PNG, WEBP, HEIC/HEIF, AVIF</span>
+              <span>JPG, PNG, WEBP, HEIC/HEIF, AVIF</span>
               <span>•</span>
               <span>Auto EXIF Orientation</span>
               <span>•</span>
-              <span>Full Master Resolution</span>
+              <span>Batch ZIP Export</span>
             </div>
+
+            <!-- Instant Sample Photos for Portfolio Visitors -->
+            <div class="sample-photos-bar">
+              <span class="sample-photos-label">Or try a sample studio photo:</span>
+              <div class="sample-photos-row">
+                <button type="button" class="sample-btn" data-sample-id="product-box" id="sample-btn-product-box">
+                  <span class="sample-dot" style="background: linear-gradient(135deg, #c99f6d, #00c853);"></span>
+                  <span class="sample-btn-text">
+                    <strong>Delivery Package</strong>
+                    <small>4:3 Landscape</small>
+                  </span>
+                </button>
+                <button type="button" class="sample-btn" data-sample-id="coffee-studio" id="sample-btn-coffee-studio">
+                  <span class="sample-dot" style="background: linear-gradient(135deg, #e8d5c2, #1e5c45);"></span>
+                  <span class="sample-btn-text">
+                    <strong>Product Studio</strong>
+                    <small>4:5 Portrait</small>
+                  </span>
+                </button>
+                <button type="button" class="sample-btn" data-sample-id="lifestyle-card" id="sample-btn-lifestyle-card">
+                  <span class="sample-dot" style="background: linear-gradient(135deg, #38bdf8, #10b981);"></span>
+                  <span class="sample-btn-text">
+                    <strong>Social Square</strong>
+                    <small>1:1 Editorial</small>
+                  </span>
+                </button>
+              </div>
+            </div>
+
             <input
               type="file"
               id="file-input"
+              multiple
               accept="image/*,.heic,.heif,.avif,.webp,.bmp,.gif,.tiff,.tif"
               class="hidden"
             />
           </div>
+
+          <!-- Floating Canvas HUD -->
+          <div class="canvas-hud hidden" id="canvas-hud" role="toolbar" aria-label="Canvas Controls">
+            <button type="button" class="hud-btn" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>
+              </svg>
+            </button>
+            <button type="button" class="hud-btn" id="btn-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>
+              </svg>
+            </button>
+
+            <span class="hud-sep"></span>
+
+            <button type="button" class="hud-btn" id="btn-hud-zoom-out" title="Zoom Out (-)" aria-label="Zoom Out">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/>
+              </svg>
+            </button>
+            <button type="button" class="hud-btn hud-zoom-label" id="btn-hud-zoom-fit" title="Reset Zoom to Fit (0)">100%</button>
+            <button type="button" class="hud-btn" id="btn-hud-zoom-in" title="Zoom In (+)" aria-label="Zoom In">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
+              </svg>
+            </button>
+
+            <span class="hud-sep"></span>
+
+            <button type="button" class="hud-btn hud-text-btn" id="btn-hud-compare" title="Toggle Before / After Split Slider" aria-pressed="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="3" x2="12" y2="21"/><polyline points="8 8 4 12 8 16"/><polyline points="16 8 20 12 16 16"/>
+              </svg>
+              <span>Split</span>
+            </button>
+            <button type="button" class="hud-btn hud-text-btn" id="btn-hud-hold-original" title="Hold to view original (or hold Space)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+              </svg>
+              <span>Original</span>
+            </button>
+          </div>
         </div>
       </section>
 
-      <!-- Sidebar Controls Area -->
+      <!-- Sidebar Controls Area (Fixed Top + Scrollable Body + Pinned Export Footer) -->
       <aside class="sidebar">
-        <div class="sidebar-content">
-          <!-- Mode Selection Section -->
+        <div class="sidebar-top">
           <div id="mode-selector-container"></div>
 
-          <!-- Sidebar Section Tabs: Frame & Badges | Light & Color | RGB Curves -->
           <div class="sidebar-tabs" id="sidebar-tabs" role="tablist" aria-label="Editor Controls Tabs">
             <button
               type="button"
@@ -158,7 +271,7 @@
               data-tab="frame"
               id="tab-btn-frame"
             >
-              Frame &amp; Badges
+              Frame &amp; Brand
             </button>
             <button
               type="button"
@@ -181,19 +294,52 @@
               RGB Curves
             </button>
           </div>
+        </div>
 
-          <!-- Tab 1: PhotoCard Frame & Badges OR Logo on Photo Controls -->
+        <div class="sidebar-scroll-body">
           <div id="photocard-controls-container"></div>
           <div id="logo-controls-container" class="hidden"></div>
-
-          <!-- Tab 3: Interactive RGB Tone Curves Panel -->
+          <div id="adjustments-container"></div>
           <div id="curves-container" class="hidden"></div>
-
-          <!-- Tab 2 (Composition, Light & Exposure, Color & Temperature) + Persistent Export Controls -->
-          <div id="controls-container"></div>
         </div>
+
+        <div class="sidebar-export-footer" id="export-container"></div>
       </aside>
     </main>
+
+    <!-- Hidden batch-add file input -->
+    <input
+      type="file"
+      id="batch-add-input"
+      multiple
+      accept="image/*,.heic,.heif,.avif,.webp,.bmp,.gif,.tiff,.tif"
+      class="hidden"
+    />
+
+    <!-- Keyboard Shortcuts Modal -->
+    <div class="modal-backdrop hidden" id="shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="shortcuts-modal-title">Keyboard Shortcuts</h2>
+          <button type="button" class="icon-btn" id="btn-close-shortcuts" aria-label="Close shortcuts dialog">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+        <div class="shortcuts-grid">
+          <div class="shortcut-row"><span>Undo last change</span><kbd>Ctrl+Z</kbd></div>
+          <div class="shortcut-row"><span>Redo change</span><kbd>Ctrl+Shift+Z</kbd></div>
+          <div class="shortcut-row"><span>Hold to preview Original</span><kbd>Space</kbd></div>
+          <div class="shortcut-row"><span>Quick download image</span><kbd>Ctrl+S</kbd></div>
+          <div class="shortcut-row"><span>Paste photo from clipboard</span><kbd>Ctrl+V</kbd></div>
+          <div class="shortcut-row"><span>Zoom in / out / fit</span><span><kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd></span></div>
+          <div class="shortcut-row"><span>Delete selected curve point</span><kbd>Delete</kbd></div>
+          <div class="shortcut-row"><span>Toggle this shortcuts guide</span><kbd>?</kbd></div>
+          <div class="shortcut-row"><span>Close menu or modal</span><kbd>Esc</kbd></div>
+        </div>
+      </div>
+    </div>
 
     <!-- Toast Notifications -->
     <div class="toast-container" id="toast-container" aria-live="polite"></div>

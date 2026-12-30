@@ -53,9 +53,6 @@ export async function loadLogoAsset(
   }
 }
 
-// Backwards-compatible alias for any legacy callers
-export const loadOverlayAsset = loadLogoAsset;
-
 /**
  * Loads a user-uploaded image file with automatic EXIF orientation handling
  * and full client-side HEIC/HEIF decoding fallback.
@@ -82,6 +79,7 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
       const bitmap = await createImageBitmap(targetBlob, {
         imageOrientation: "from-image",
       });
+      validateBitmapDimensions(bitmap, file.name);
 
       return {
         bitmap,
@@ -94,6 +92,7 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
     } catch {
       try {
         const bitmap = await createImageBitmap(targetBlob);
+        validateBitmapDimensions(bitmap, file.name);
         return {
           bitmap,
           width: bitmap.width,
@@ -111,6 +110,7 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
     if (typeof createImageBitmap === "function") {
       try {
         const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+        validateBitmapDimensions(bitmap, file.name);
         return {
           bitmap,
           width: bitmap.width,
@@ -134,6 +134,7 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
 
       if (typeof createImageBitmap === "function") {
         const bitmap = await createImageBitmap(targetBlob);
+        validateBitmapDimensions(bitmap, file.name);
         return {
           bitmap,
           width: bitmap.width,
@@ -152,6 +153,9 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
   const objectUrl = URL.createObjectURL(targetBlob);
   try {
     const img = await loadImageElementFromUrl(objectUrl);
+    if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+      throw new Error(`Image "${file.name}" decoded with invalid dimensions (${img.naturalWidth}×${img.naturalHeight}).`);
+    }
     return {
       bitmap: img,
       width: img.naturalWidth,
@@ -164,6 +168,15 @@ export async function loadSourceImage(file: File): Promise<SourceImage> {
   } catch {
     URL.revokeObjectURL(objectUrl);
     throw new Error(`Failed to decode image "${file.name}". Please ensure it is a valid JPG, PNG, WEBP, or HEIC image.`);
+  }
+}
+
+function validateBitmapDimensions(bitmap: ImageBitmap, filename: string): void {
+  if (bitmap.width <= 0 || bitmap.height <= 0) {
+    try {
+      bitmap.close();
+    } catch {}
+    throw new Error(`Image "${filename}" decoded with invalid dimensions (${bitmap.width}×${bitmap.height}).`);
   }
 }
 

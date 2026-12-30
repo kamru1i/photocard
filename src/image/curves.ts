@@ -119,7 +119,8 @@ export function interpolateCurveToLUT(rawPoints: CurvePoint[]): Uint8ClampedArra
   return lut;
 }
 
-// Caching structure for curves
+// Bounded FIFO cache structure for curve LUTs
+const MAX_LUT_CACHE_SIZE = 128;
 const lutCache = new Map<string, Uint8ClampedArray>();
 
 export function getCachedCurveLUT(channelName: string, points: CurvePoint[]): Uint8ClampedArray {
@@ -128,6 +129,20 @@ export function getCachedCurveLUT(channelName: string, points: CurvePoint[]): Ui
   if (existing) return existing;
 
   const lut = interpolateCurveToLUT(points);
+  if (lutCache.size >= MAX_LUT_CACHE_SIZE) {
+    const oldestKey = lutCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      lutCache.delete(oldestKey);
+    }
+  }
   lutCache.set(key, lut);
   return lut;
+}
+
+export function getCurveLUTCacheSize(): number {
+  return lutCache.size;
+}
+
+export function clearCurveLUTCache(): void {
+  lutCache.clear();
 }

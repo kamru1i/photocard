@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { interpolateCurveToLUT, isCurveIdentity, getCachedCurveLUT } from "../src/image/curves.ts";
+import {
+  clearCurveLUTCache,
+  getCachedCurveLUT,
+  getCurveLUTCacheSize,
+  interpolateCurveToLUT,
+  isCurveIdentity,
+} from "../src/image/curves.ts";
 import type { CurvePoint } from "../src/types/index.ts";
 
 describe("Monotone Cubic Spline Curves", () => {
@@ -65,5 +71,18 @@ describe("Monotone Cubic Spline Curves", () => {
     const lut1 = getCachedCurveLUT("red", points);
     const lut2 = getCachedCurveLUT("red", points);
     expect(lut1).toBe(lut2); // Same reference from cache
+  });
+
+  it("should bound curve LUT cache size to prevent unbounded growth", () => {
+    clearCurveLUTCache();
+    for (let i = 0; i < 160; i++) {
+      const y = i % 256;
+      getCachedCurveLUT("master", [
+        { x: 0, y: 0 },
+        { x: 128, y },
+        { x: 255, y: 255 },
+      ]);
+    }
+    expect(getCurveLUTCacheSize()).toBeLessThanOrEqual(128);
   });
 });

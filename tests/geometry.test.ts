@@ -85,4 +85,38 @@ describe("Universal Photo Geometry Engine", () => {
       expect(dimsP.displayWidth).toBe(Math.round(800 * (1080 / 1920)));
     });
   });
+
+  describe("Social Media Aspect Ratio Presets & Blur-Fill Mode", () => {
+    it("crops landscape photo to 1:1, 4:5, and 9:16 in cover mode without upscaling", () => {
+      const square = calculatePhotoGeometry(2000, 1000, { zoom: 1, panX: 0, panY: 0 }, "1:1", "cover");
+      expect(square.outputWidth).toBe(1000);
+      expect(square.outputHeight).toBe(1000);
+      expect(square.maxPanX).toBeCloseTo(500);
+      expect(square.maxPanY).toBe(0);
+
+      const portrait = calculatePhotoGeometry(2000, 1000, { zoom: 1, panX: 0, panY: 0 }, "4:5", "cover");
+      expect(portrait.outputWidth / portrait.outputHeight).toBeCloseTo(4 / 5, 2);
+      expect(portrait.outputHeight).toBe(1000);
+
+      const story = calculatePhotoGeometry(1920, 1080, { zoom: 1, panX: 0, panY: 0 }, "9:16", "cover");
+      expect(story.outputWidth / story.outputHeight).toBeCloseTo(9 / 16, 2);
+      expect(story.outputHeight).toBe(1080);
+
+      const wide = calculatePhotoGeometry(1000, 1000, { zoom: 1, panX: 0, panY: 0 }, "16:9", "cover");
+      expect(wide.outputWidth / wide.outputHeight).toBeCloseTo(16 / 9, 2);
+      expect(wide.outputWidth).toBe(1000);
+    });
+
+    it("contains full photo and computes cover backdrop bounds in blur-fill mode", () => {
+      const geo = calculatePhotoGeometry(2000, 1000, { zoom: 1, panX: 0, panY: 0 }, "1:1", "blur-fill");
+      expect(geo.fillMode).toBe("blur-fill");
+      expect(geo.outputWidth).toBe(2000);
+      expect(geo.outputHeight).toBe(2000);
+      expect(geo.renderedWidth).toBe(2000);
+      expect(geo.renderedHeight).toBe(1000);
+      expect(geo.drawY).toBe(500);
+      expect(geo.coverWidth).toBe(4000);
+      expect(geo.coverHeight).toBe(2000);
+    });
+  });
 });

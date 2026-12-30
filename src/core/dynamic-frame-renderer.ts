@@ -1,14 +1,24 @@
-import type { BadgePosition, FrameStyleId, LogoAsset, LogoFreePosition } from "../types/index.ts";
+import type {
+  BadgePosition,
+  FrameStyleId,
+  LogoAsset,
+  LogoFreePosition,
+  LogoShadowConfig,
+} from "../types/index.ts";
 import { BIQOLPO_GREEN } from "../config/frame-styles.ts";
+import { applyCanvasShadow, resetCanvasShadow } from "./canvas-utils.ts";
 
 export interface DynamicFrameOptions {
   badgePosition?: BadgePosition;
   customerReviewSwap?: boolean;
   logoAsset?: LogoAsset | null;
   useWhiteLogo?: boolean;
+  customAccentColor?: string | null;
+  reviewBadgeText?: string;
   marginPercent?: number; // e.g. 3.5 (means 3.5% of min(width, height))
   strokeMultiplier?: number; // e.g. 1.0
   badgeScale?: number; // e.g. 0.28
+  shadow?: LogoShadowConfig;
   logoFreePos?: LogoFreePosition | null;
   reviewFreePos?: LogoFreePosition | null;
   logoRotation?: number; // degrees
@@ -45,11 +55,17 @@ export function calculateBadgeBounds(
   const minDim = Math.min(width, height);
   const baseMargin = Math.max(4, Math.round(minDim * (marginPercent / 100)));
 
-  // Proportional badge dimensions
+  // Proportional badge dimensions (safely clamped for tiny canvases)
   const isReview = style.startsWith("customer-review");
   const scaleFactor = isReview ? 1.32 : 1.16;
-  const badgeW = Math.max(120, Math.round(minDim * badgeScale * scaleFactor));
-  const badgeH = Math.max(34, Math.round(badgeW * (isReview ? 0.22 : 0.26)));
+  const badgeW = Math.min(
+    Math.max(120, Math.round(minDim * badgeScale * scaleFactor)),
+    Math.max(40, width - 4)
+  );
+  const badgeH = Math.min(
+    Math.max(34, Math.round(badgeW * (isReview ? 0.22 : 0.26))),
+    Math.max(20, height - 4)
+  );
 
   function getCoordsForPos(pos: BadgePosition, rot = 0): { x: number; y: number } {
     const maxX = Math.max(2, width - badgeW - 2);
@@ -225,70 +241,73 @@ export function renderDynamicFrame(
   const strokeThick = Math.max(2, Math.round(minDim * 0.006 * strokeMultiplier));
   const strokeThin = Math.max(1, Math.round(minDim * 0.0025 * strokeMultiplier));
 
+  const customAccent = options.customAccentColor?.trim() || null;
+  const accent = (fallback: string) => customAccent || fallback;
+
   switch (style) {
     case "delivery-update":
-      renderDeliveryFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, minDim);
+      renderDeliveryFrame(ctx, width, height, style, accent(BIQOLPO_GREEN), options, baseMargin, strokeThick, minDim);
       break;
 
     case "delivery-emerald":
-      renderDeliveryFrame(ctx, width, height, "#059669", options, baseMargin, strokeThick, minDim);
+      renderDeliveryFrame(ctx, width, height, style, accent("#059669"), options, baseMargin, strokeThick, minDim);
       break;
 
     case "delivery-white":
-      renderDeliveryFrame(ctx, width, height, "#FFFFFF", options, baseMargin, strokeThick, minDim);
+      renderDeliveryFrame(ctx, width, height, style, accent("#FFFFFF"), options, baseMargin, strokeThick, minDim);
       break;
 
     case "delivery-midnight":
-      renderDeliveryFrame(ctx, width, height, "#1E293B", options, baseMargin, strokeThick, minDim);
+      renderDeliveryFrame(ctx, width, height, style, accent("#1E293B"), options, baseMargin, strokeThick, minDim);
       break;
 
     case "delivery-double":
-      renderDeliveryDoubleFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, strokeThin, minDim);
+      renderDeliveryDoubleFrame(ctx, width, height, style, accent(BIQOLPO_GREEN), options, baseMargin, strokeThick, strokeThin, minDim);
       break;
 
     case "customer-review":
-      renderCustomerReviewFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, minDim);
+      renderCustomerReviewFrame(ctx, width, height, style, accent(BIQOLPO_GREEN), options, baseMargin, strokeThick, minDim);
       break;
 
     case "customer-review-emerald":
-      renderCustomerReviewFrame(ctx, width, height, "#059669", options, baseMargin, strokeThick, minDim);
+      renderCustomerReviewFrame(ctx, width, height, style, accent("#059669"), options, baseMargin, strokeThick, minDim);
       break;
 
     case "customer-review-white":
-      renderCustomerReviewFrame(ctx, width, height, "#FFFFFF", options, baseMargin, strokeThick, minDim);
+      renderCustomerReviewFrame(ctx, width, height, style, accent("#FFFFFF"), options, baseMargin, strokeThick, minDim);
       break;
 
     case "customer-review-midnight":
-      renderCustomerReviewFrame(ctx, width, height, "#1E293B", options, baseMargin, strokeThick, minDim);
+      renderCustomerReviewFrame(ctx, width, height, style, accent("#1E293B"), options, baseMargin, strokeThick, minDim);
       break;
 
     case "customer-review-double":
-      renderCustomerReviewDoubleFrame(ctx, width, height, BIQOLPO_GREEN, options, baseMargin, strokeThick, strokeThin, minDim);
+      renderCustomerReviewDoubleFrame(ctx, width, height, style, accent(BIQOLPO_GREEN), options, baseMargin, strokeThick, strokeThin, minDim);
       break;
 
     case "clean":
-      renderCleanBorder(ctx, width, height, baseMargin, strokeThick, minDim);
-      renderMinimalFrameBadgeBox(ctx, width, height, "clean", options, strokeThick, "#FFFFFF");
+      renderCleanBorder(ctx, width, height, baseMargin, strokeThick, minDim, customAccent);
+      renderMinimalFrameBadgeBox(ctx, width, height, "clean", options, strokeThick, accent("#FFFFFF"));
       break;
 
     case "double":
-      renderDoubleBorder(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
-      renderMinimalFrameBadgeBox(ctx, width, height, "double", options, strokeThick, "#FFFFFF");
+      renderDoubleBorder(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim, customAccent);
+      renderMinimalFrameBadgeBox(ctx, width, height, "double", options, strokeThick, accent("#FFFFFF"));
       break;
 
     case "corner-accent":
-      renderCornerAccent(ctx, width, height, baseMargin, strokeThick, minDim);
-      renderMinimalFrameBadgeBox(ctx, width, height, "corner-accent", options, strokeThick, BIQOLPO_GREEN);
+      renderCornerAccent(ctx, width, height, baseMargin, strokeThick, minDim, customAccent);
+      renderMinimalFrameBadgeBox(ctx, width, height, "corner-accent", options, strokeThick, accent(BIQOLPO_GREEN));
       break;
 
     case "premium":
-      renderPremiumFrame(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
-      renderMinimalFrameBadgeBox(ctx, width, height, "premium", options, strokeThick, "#F59E0B");
+      renderPremiumFrame(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim, customAccent);
+      renderMinimalFrameBadgeBox(ctx, width, height, "premium", options, strokeThick, accent("#F59E0B"));
       break;
 
     case "offset":
-      renderMinimalOffset(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim);
-      renderMinimalFrameBadgeBox(ctx, width, height, "offset", options, strokeThick, "#06B6D4");
+      renderMinimalOffset(ctx, width, height, baseMargin, strokeThick, strokeThin, minDim, customAccent);
+      renderMinimalFrameBadgeBox(ctx, width, height, "offset", options, strokeThick, accent("#06B6D4"));
       break;
   }
 
@@ -332,6 +351,7 @@ function renderDeliveryFrame(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   width: number,
   height: number,
+  style: FrameStyleId,
   color: string,
   options: DynamicFrameOptions,
   margin: number,
@@ -355,7 +375,7 @@ function renderDeliveryFrame(
   ctx.stroke();
 
   // Reset shadow for crisp badge box
-  ctx.shadowColor = "transparent";
+  resetCanvasShadow(ctx);
 
   // 2. Render integrated badge box
   const badgePosition = options.badgePosition || "top-middle";
@@ -363,7 +383,7 @@ function renderDeliveryFrame(
     width,
     height,
     badgePosition,
-    "delivery-update",
+    style,
     false,
     options.marginPercent,
     options.badgeScale,
@@ -375,7 +395,21 @@ function renderDeliveryFrame(
 
   if (badges.length > 0) {
     const b = badges[0];
-    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke, options.logoAsset, options.useWhiteLogo, b.rotation);
+    renderLogoBadgeBox(
+      ctx,
+      width,
+      height,
+      b.x,
+      b.y,
+      b.width,
+      b.height,
+      color,
+      stroke,
+      options.logoAsset,
+      options.useWhiteLogo,
+      b.rotation,
+      options.shadow
+    );
   }
 }
 
@@ -387,6 +421,7 @@ function renderCustomerReviewFrame(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   width: number,
   height: number,
+  style: FrameStyleId,
   color: string,
   options: DynamicFrameOptions,
   margin: number,
@@ -410,7 +445,7 @@ function renderCustomerReviewFrame(
   ctx.stroke();
 
   // Reset shadow
-  ctx.shadowColor = "transparent";
+  resetCanvasShadow(ctx);
 
   // 2. Render both integrated badge boxes
   const badgePosition = options.badgePosition || "top-middle";
@@ -418,7 +453,7 @@ function renderCustomerReviewFrame(
     width,
     height,
     badgePosition,
-    "customer-review",
+    style,
     options.customerReviewSwap,
     options.marginPercent,
     options.badgeScale,
@@ -430,9 +465,36 @@ function renderCustomerReviewFrame(
 
   badges.forEach((b) => {
     if (b.type === "logo") {
-      renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke, options.logoAsset, options.useWhiteLogo, b.rotation);
+      renderLogoBadgeBox(
+        ctx,
+        width,
+        height,
+        b.x,
+        b.y,
+        b.width,
+        b.height,
+        color,
+        stroke,
+        options.logoAsset,
+        options.useWhiteLogo,
+        b.rotation,
+        options.shadow
+      );
     } else if (b.type === "review") {
-      renderCustomerReviewBadgeBox(ctx, b.x, b.y, b.width, b.height, color, stroke, b.rotation);
+      renderCustomerReviewBadgeBox(
+        ctx,
+        width,
+        height,
+        b.x,
+        b.y,
+        b.width,
+        b.height,
+        color,
+        stroke,
+        b.rotation,
+        options.shadow,
+        options.reviewBadgeText
+      );
     }
   });
 }
@@ -445,6 +507,7 @@ function renderDeliveryDoubleFrame(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   width: number,
   height: number,
+  style: FrameStyleId,
   color: string,
   options: DynamicFrameOptions,
   margin: number,
@@ -474,7 +537,7 @@ function renderDeliveryDoubleFrame(
     width,
     height,
     badgePosition,
-    "delivery-double",
+    style,
     false,
     options.marginPercent,
     options.badgeScale,
@@ -485,7 +548,21 @@ function renderDeliveryDoubleFrame(
   );
   if (badges.length > 0) {
     const b = badges[0];
-    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, options.logoAsset, options.useWhiteLogo, b.rotation);
+    renderLogoBadgeBox(
+      ctx,
+      width,
+      height,
+      b.x,
+      b.y,
+      b.width,
+      b.height,
+      color,
+      strokeThick,
+      options.logoAsset,
+      options.useWhiteLogo,
+      b.rotation,
+      options.shadow
+    );
   }
 }
 
@@ -497,6 +574,7 @@ function renderCustomerReviewDoubleFrame(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   width: number,
   height: number,
+  style: FrameStyleId,
   color: string,
   options: DynamicFrameOptions,
   margin: number,
@@ -526,7 +604,7 @@ function renderCustomerReviewDoubleFrame(
     width,
     height,
     badgePosition,
-    "customer-review-double",
+    style,
     options.customerReviewSwap,
     options.marginPercent,
     options.badgeScale,
@@ -538,9 +616,36 @@ function renderCustomerReviewDoubleFrame(
 
   badges.forEach((b) => {
     if (b.type === "logo") {
-      renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, options.logoAsset, options.useWhiteLogo, b.rotation);
+      renderLogoBadgeBox(
+        ctx,
+        width,
+        height,
+        b.x,
+        b.y,
+        b.width,
+        b.height,
+        color,
+        strokeThick,
+        options.logoAsset,
+        options.useWhiteLogo,
+        b.rotation,
+        options.shadow
+      );
     } else if (b.type === "review") {
-      renderCustomerReviewBadgeBox(ctx, b.x, b.y, b.width, b.height, color, strokeThick, b.rotation);
+      renderCustomerReviewBadgeBox(
+        ctx,
+        width,
+        height,
+        b.x,
+        b.y,
+        b.width,
+        b.height,
+        color,
+        strokeThick,
+        b.rotation,
+        options.shadow,
+        options.reviewBadgeText
+      );
     }
   });
 }
@@ -574,7 +679,21 @@ function renderMinimalFrameBadgeBox(
 
   if (badges.length > 0) {
     const b = badges[0];
-    renderLogoBadgeBox(ctx, b.x, b.y, b.width, b.height, borderColor, stroke, options.logoAsset, options.useWhiteLogo, b.rotation);
+    renderLogoBadgeBox(
+      ctx,
+      width,
+      height,
+      b.x,
+      b.y,
+      b.width,
+      b.height,
+      borderColor,
+      stroke,
+      options.logoAsset,
+      options.useWhiteLogo,
+      b.rotation,
+      options.shadow
+    );
   }
 }
 
@@ -583,6 +702,8 @@ function renderMinimalFrameBadgeBox(
  */
 function renderLogoBadgeBox(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  canvasWidth: number,
+  canvasHeight: number,
   x: number,
   y: number,
   w: number,
@@ -591,7 +712,8 @@ function renderLogoBadgeBox(
   stroke: number,
   logoAsset?: LogoAsset | null,
   useWhite = false,
-  rotation = 0
+  rotation = 0,
+  shadow?: LogoShadowConfig
 ): void {
   ctx.save();
 
@@ -603,10 +725,15 @@ function renderLogoBadgeBox(
     ctx.translate(-cx, -cy);
   }
 
-  // Subtle capsule shadow
-  ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
-  ctx.shadowBlur = Math.max(3, Math.round(h * 0.12));
-  ctx.shadowOffsetY = Math.max(1, Math.round(h * 0.04));
+  // Resolution-independent custom shadow, or default subtle capsule shadow
+  if (shadow && shadow.enabled) {
+    applyCanvasShadow(ctx, canvasWidth, canvasHeight, shadow);
+  } else {
+    ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+    ctx.shadowBlur = Math.max(3, Math.round(h * 0.12));
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = Math.max(1, Math.round(h * 0.04));
+  }
 
   // Fill White Capsule & Stroke Border
   const pillRadius = Math.round(h / 2);
@@ -614,7 +741,7 @@ function renderLogoBadgeBox(
   ctx.fillStyle = useWhite ? "#111827" : "#FFFFFF";
   ctx.fill();
 
-  ctx.shadowColor = "transparent";
+  resetCanvasShadow(ctx);
   ctx.strokeStyle = borderColor;
   ctx.lineWidth = stroke;
   ctx.stroke();
@@ -651,13 +778,17 @@ function renderLogoBadgeBox(
  */
 function renderCustomerReviewBadgeBox(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  canvasWidth: number,
+  canvasHeight: number,
   x: number,
   y: number,
   w: number,
   h: number,
   borderColor: string,
   stroke: number,
-  rotation = 0
+  rotation = 0,
+  shadow?: LogoShadowConfig,
+  badgeText?: string
 ): void {
   ctx.save();
 
@@ -669,10 +800,15 @@ function renderCustomerReviewBadgeBox(
     ctx.translate(-cx, -cy);
   }
 
-  // Subtle capsule shadow
-  ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
-  ctx.shadowBlur = Math.max(3, Math.round(h * 0.12));
-  ctx.shadowOffsetY = Math.max(1, Math.round(h * 0.04));
+  // Resolution-independent custom shadow, or default subtle capsule shadow
+  if (shadow && shadow.enabled) {
+    applyCanvasShadow(ctx, canvasWidth, canvasHeight, shadow);
+  } else {
+    ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+    ctx.shadowBlur = Math.max(3, Math.round(h * 0.12));
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = Math.max(1, Math.round(h * 0.04));
+  }
 
   // Fill White Capsule & Stroke Border
   const pillRadius = Math.round(h / 2);
@@ -684,20 +820,22 @@ function renderCustomerReviewBadgeBox(
   const contentColor = isWhiteBorder ? "#0F172A" : borderColor;
   const strokeColor = isWhiteBorder ? "#CBD5E1" : borderColor;
 
-  ctx.shadowColor = "transparent";
+  resetCanvasShadow(ctx);
   ctx.strokeStyle = strokeColor;
   ctx.lineWidth = stroke;
   ctx.stroke();
 
-  // Text "Customer Review"
-  const maxContentW = w - pillRadius * 1.6;
+  // Customizable badge text (supports Latin & Bangla scripts)
+  const label = (badgeText ?? "Customer Review").trim() || "Customer Review";
+  const maxContentW = w - pillRadius * 1.4;
   let fontSize = Math.max(11, Math.round(h * 0.40));
-  ctx.font = `800 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-  let textMetrics = ctx.measureText("Customer Review");
-  while (textMetrics.width > maxContentW * 0.62 && fontSize > 9) {
+  const fontFamily = '"Plus Jakarta Sans", "Noto Sans Bengali", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.font = `800 ${fontSize}px ${fontFamily}`;
+  let textMetrics = ctx.measureText(label);
+  while (textMetrics.width > maxContentW * 0.68 && fontSize > 9) {
     fontSize -= 1;
-    ctx.font = `800 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-    textMetrics = ctx.measureText("Customer Review");
+    ctx.font = `800 ${fontSize}px ${fontFamily}`;
+    textMetrics = ctx.measureText(label);
   }
 
   ctx.fillStyle = contentColor;
@@ -706,7 +844,7 @@ function renderCustomerReviewBadgeBox(
 
   const centerX = x + Math.round(w / 2);
   const centerY = y + Math.round(h / 2);
-  ctx.fillText("Customer Review", centerX, centerY + 1);
+  ctx.fillText(label, centerX, centerY + 1);
 
   // Radiant accent rays on left & right
   const halfTextW = textMetrics.width / 2;
@@ -758,7 +896,8 @@ function renderCleanBorder(
   height: number,
   margin: number,
   stroke: number,
-  minDim: number
+  minDim: number,
+  accentColor?: string | null
 ): void {
   const x = margin;
   const y = margin;
@@ -769,14 +908,14 @@ function renderCleanBorder(
   ctx.shadowColor = "rgba(0, 0, 0, 0.4)";
   ctx.shadowBlur = Math.max(3, Math.round(minDim * 0.006));
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.strokeStyle = accentColor || "rgba(255, 255, 255, 0.9)";
   ctx.lineWidth = stroke;
   drawRoundRectPath(ctx, x, y, w, h, radius);
   ctx.stroke();
 
-  ctx.shadowColor = "transparent";
+  resetCanvasShadow(ctx);
   const dotSize = Math.max(2.5, minDim * 0.004);
-  ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+  ctx.fillStyle = accentColor || "rgba(255, 255, 255, 0.95)";
 
   const corners = [
     { cx: x, cy: y },
@@ -802,7 +941,8 @@ function renderDoubleBorder(
   margin: number,
   strokeThick: number,
   strokeThin: number,
-  minDim: number
+  minDim: number,
+  accentColor?: string | null
 ): void {
   const gap = Math.round(minDim * 0.016);
   const x1 = margin;
@@ -813,7 +953,7 @@ function renderDoubleBorder(
   ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
   ctx.shadowBlur = Math.max(2, Math.round(minDim * 0.005));
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+  ctx.strokeStyle = accentColor || "rgba(255, 255, 255, 0.85)";
   ctx.lineWidth = strokeThick;
   ctx.strokeRect(x1, y1, w1, h1);
 
@@ -822,9 +962,10 @@ function renderDoubleBorder(
   const w2 = w1 - gap * 2;
   const h2 = h1 - gap * 2;
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.6)";
+  ctx.strokeStyle = accentColor || "rgba(255, 255, 255, 0.6)";
   ctx.lineWidth = strokeThin;
   ctx.strokeRect(x2, y2, w2, h2);
+  resetCanvasShadow(ctx);
 }
 
 /**
@@ -836,7 +977,8 @@ function renderCornerAccent(
   height: number,
   margin: number,
   stroke: number,
-  minDim: number
+  minDim: number,
+  accentColor?: string | null
 ): void {
   const x = margin;
   const y = margin;
@@ -852,7 +994,7 @@ function renderCornerAccent(
   ctx.lineWidth = Math.max(1, Math.round(stroke * 0.75));
   ctx.strokeRect(x, y, w, h);
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.95)";
+  ctx.strokeStyle = accentColor || "rgba(255, 255, 255, 0.95)";
   ctx.lineWidth = accentThick;
   ctx.lineCap = "square";
 
@@ -873,6 +1015,7 @@ function renderCornerAccent(
   ctx.lineTo(x + w, y + h);
   ctx.lineTo(x + w, y + h - armLength);
   ctx.stroke();
+  resetCanvasShadow(ctx);
 }
 
 /**
@@ -885,7 +1028,8 @@ function renderPremiumFrame(
   margin: number,
   strokeThick: number,
   strokeThin: number,
-  minDim: number
+  minDim: number,
+  accentColor?: string | null
 ): void {
   const x = margin;
   const y = margin;
@@ -896,7 +1040,7 @@ function renderPremiumFrame(
   ctx.shadowColor = "rgba(0, 0, 0, 0.4)";
   ctx.shadowBlur = Math.max(3, Math.round(minDim * 0.006));
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.strokeStyle = accentColor || "rgba(255, 255, 255, 0.9)";
   ctx.lineWidth = strokeThick;
 
   ctx.beginPath();
@@ -912,9 +1056,10 @@ function renderPremiumFrame(
   ctx.stroke();
 
   const innerMargin = margin + Math.round(minDim * 0.014);
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+  ctx.strokeStyle = accentColor || "rgba(255, 255, 255, 0.45)";
   ctx.lineWidth = strokeThin;
   ctx.strokeRect(innerMargin, innerMargin, width - innerMargin * 2, height - innerMargin * 2);
+  resetCanvasShadow(ctx);
 }
 
 /**
@@ -927,7 +1072,8 @@ function renderMinimalOffset(
   margin: number,
   strokeThick: number,
   strokeThin: number,
-  minDim: number
+  minDim: number,
+  accentColor?: string | null
 ): void {
   const x = margin;
   const y = margin;
@@ -938,11 +1084,11 @@ function renderMinimalOffset(
   ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
   ctx.shadowBlur = Math.max(3, Math.round(minDim * 0.005));
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.strokeStyle = accentColor || "rgba(255, 255, 255, 0.9)";
   ctx.lineWidth = strokeThick;
   ctx.strokeRect(x, y, w, h);
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
+  ctx.strokeStyle = accentColor || "rgba(255, 255, 255, 0.4)";
   ctx.lineWidth = strokeThin;
   ctx.beginPath();
   ctx.moveTo(x + w, y + offset);
@@ -951,4 +1097,5 @@ function renderMinimalOffset(
   ctx.lineTo(x + offset, y + h + offset);
   ctx.lineTo(x + offset, y + h);
   ctx.stroke();
+  resetCanvasShadow(ctx);
 }

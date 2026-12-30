@@ -7,6 +7,8 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
-    sourcemap: true,
+    sourcemap: false,
+    // heic2any is dynamically imported on demand for HEIC/HEIF fallback decoding (~1.35 MB minified)
+    chunkSizeWarningLimit: 1500,
   },
 });

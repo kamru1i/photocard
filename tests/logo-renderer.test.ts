@@ -2,7 +2,21 @@ import { describe, expect, it } from "vitest";
 import { calculateLogoBounds, renderLogo } from "../src/core/logo-renderer.ts";
 import type { LogoAsset, LogoPlacement, LogoSide } from "../src/types/index.ts";
 
-function createMockContext(onDrawImage?: (args: any[]) => void) {
+type DrawImageArgs = [CanvasImageSource, number, number, number, number];
+
+interface MockLogoContext {
+  save: () => void;
+  restore: () => void;
+  drawImage: (...args: DrawImageArgs) => void;
+  imageSmoothingEnabled: boolean;
+  imageSmoothingQuality: string;
+  shadowColor: string;
+  shadowBlur: number;
+  shadowOffsetX: number;
+  shadowOffsetY: number;
+}
+
+function createMockContext(onDrawImage?: (args: DrawImageArgs) => void): MockLogoContext {
   const ctxState = {
     shadowColor: "",
     shadowBlur: 0,
@@ -13,7 +27,7 @@ function createMockContext(onDrawImage?: (args: any[]) => void) {
   return {
     save: () => {},
     restore: () => {},
-    drawImage: (...args: any[]) => {
+    drawImage: (...args: DrawImageArgs) => {
       onDrawImage?.(args);
     },
     imageSmoothingEnabled: false,
@@ -42,7 +56,11 @@ function createMockContext(onDrawImage?: (args: any[]) => void) {
     set shadowOffsetY(val: number) {
       ctxState.shadowOffsetY = val;
     },
-  } as unknown as CanvasRenderingContext2D;
+  };
+}
+
+function asCanvasCtx(mock: MockLogoContext): CanvasRenderingContext2D {
+  return mock as unknown as CanvasRenderingContext2D;
 }
 
 describe("Independent Logo Renderer", () => {
@@ -75,7 +93,7 @@ describe("Independent Logo Renderer", () => {
     const ctx = createMockContext();
     expect(() =>
       renderLogo({
-        ctx,
+        ctx: asCanvasCtx(ctx),
         canvasWidth: 2000,
         canvasHeight: 2000,
         logo: { ...mockLogo, loaded: false, bitmap: null },
@@ -89,16 +107,16 @@ describe("Independent Logo Renderer", () => {
 
   placements.forEach((placement) => {
     it(`should position logo within canvas boundaries for "${placement}" placement`, () => {
-      let drawnArgs: any[] | null = null;
+      const drawnCalls: DrawImageArgs[] = [];
       const ctx = createMockContext((args) => {
-        drawnArgs = args;
+        drawnCalls.push(args);
       });
 
       const canvasWidth = 4000;
       const canvasHeight = 3000;
 
       renderLogo({
-        ctx,
+        ctx: asCanvasCtx(ctx),
         canvasWidth,
         canvasHeight,
         logo: mockLogo,
@@ -108,11 +126,8 @@ describe("Independent Logo Renderer", () => {
         offsetYPercent: 3.5,
       });
 
-      if (!drawnArgs) {
-        throw new Error("drawImage was not called");
-      }
-
-      const [, drawX, drawY, logoW, logoH] = drawnArgs as [any, number, number, number, number];
+      expect(drawnCalls.length).toBe(1);
+      const [, drawX, drawY, logoW, logoH] = drawnCalls[0];
 
       // Logo dimensions must be positive
       expect(logoW).toBeGreaterThan(0);
@@ -127,16 +142,16 @@ describe("Independent Logo Renderer", () => {
   });
 
   it("should render at custom free drag position", () => {
-    let drawnArgs: any[] | null = null;
+    const drawnCalls: DrawImageArgs[] = [];
     const ctx = createMockContext((args) => {
-      drawnArgs = args;
+      drawnCalls.push(args);
     });
 
     const canvasWidth = 2000;
     const canvasHeight = 2000;
 
     renderLogo({
-      ctx,
+      ctx: asCanvasCtx(ctx),
       canvasWidth,
       canvasHeight,
       logo: mockLogo,
@@ -147,8 +162,8 @@ describe("Independent Logo Renderer", () => {
       offsetYPercent: 3.5,
     });
 
-    expect(drawnArgs).not.toBeNull();
-    const [, drawX, drawY, logoW, logoH] = (drawnArgs as unknown) as [any, number, number, number, number];
+    expect(drawnCalls.length).toBe(1);
+    const [, drawX, drawY, logoW, logoH] = drawnCalls[0];
     // Center of logo should be near (1000, 1000)
     const centerX = drawX + logoW / 2;
     const centerY = drawY + logoH / 2;
@@ -157,25 +172,15 @@ describe("Independent Logo Renderer", () => {
   });
 
   it("should apply shadow properties when shadow is enabled", () => {
-    let capturedShadowColor = "";
-    let capturedBlur = 0;
-    const ctx = createMockContext();
-    // Intercept property set
-    Object.defineProperty(ctx, "shadowColor", {
-      set: (val: string) => {
-        capturedShadowColor = val;
-      },
-      get: () => capturedShadowColor,
-    });
-    Object.defineProperty(ctx, "shadowBlur", {
-      set: (val: number) => {
-        capturedBlur = val;
-      },
-      get: () => capturedBlur,
+    let shadowColorAtDraw = "";
+    let blurAtDraw = 0;
+    const ctx = createMockContext(() => {
+      shadowColorAtDraw = ctx.shadowColor;
+      blurAtDraw = ctx.shadowBlur;
     });
 
     renderLogo({
-      ctx,
+      ctx: asCanvasCtx(ctx),
       canvasWidth: 2000,
       canvasHeight: 2000,
       logo: mockLogo,
@@ -193,8 +198,43 @@ describe("Independent Logo Renderer", () => {
       },
     });
 
-    expect(capturedBlur).toBeGreaterThan(0);
-    expect(capturedShadowColor).toContain("rgba(0, 0, 0,");
+    // At 2000x2000 (scale = 2.0), blur=16 becomes 32 during draw, then resets cleanly
+    expect(blurAtDraw).toBe(32);
+    expect(shadowColorAtDraw).toBe("rgba(0, 0, 0, 0.8)");
+    expect(ctx.shadowBlur).toBe(0);
+    expect(ctx.shadowColor).toBe("transparent");
+  });
+
+  it("should scale custom shadow blur proportionally across resolutions", () => {
+    const captureBlurAtDraw = (width: number, height: number): number => {
+      let blurAtDraw = 0;
+      const ctx = createMockContext(() => {
+        blurAtDraw = ctx.shadowBlur;
+      });
+      renderLogo({
+        ctx: asCanvasCtx(ctx),
+        canvasWidth: width,
+        canvasHeight: height,
+        logo: mockLogo,
+        placement: "right-bottom",
+        scale: 0.25,
+        offsetXPercent: 3.5,
+        offsetYPercent: 3.5,
+        shadow: {
+          enabled: true,
+          color: "#000000",
+          blur: 20,
+          offsetX: 0,
+          offsetY: 4,
+          opacity: 0.7,
+        },
+      });
+      return blurAtDraw;
+    };
+
+    const smallBlur = captureBlurAtDraw(1000, 750);
+    const largeBlur = captureBlurAtDraw(4000, 3000);
+    expect(largeBlur).toBe(smallBlur * 4);
   });
 
   it("calculateLogoBounds should return valid bounding box", () => {

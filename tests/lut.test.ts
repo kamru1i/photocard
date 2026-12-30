@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDefaultCurves, DEFAULT_ADJUSTMENTS } from "../src/config/assets.ts";
+import { createDefaultCurves, DEFAULT_ADJUSTMENTS } from "../src/config/frame-styles.ts";
 import { interpolateCurveToLUT, isCurveIdentity } from "../src/image/curves.ts";
 import { applyColorPipelineToImageData, getColorPipelineTables } from "../src/image/lut.ts";
 

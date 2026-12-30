@@ -56,6 +56,51 @@ export interface LogoFreePosition {
   yPercent: number; // 0 to 100% of canvas height
 }
 
+export type ExportFormat = "png" | "jpeg" | "webp";
+
+export interface ExportOptions {
+  format: ExportFormat;
+  quality: number; // 0.1 to 1.0 (for jpeg and webp)
+}
+
+export type SidebarTab = "frame" | "adjustments" | "curves";
+
+export type AspectRatioPreset = "original" | "1:1" | "4:5" | "9:16" | "16:9";
+
+export type CanvasFillMode = "cover" | "blur-fill";
+
+export type CompareMode = "off" | "hold-original" | "split";
+
+export type ThemeMode = "dark" | "light";
+
+export interface SnapGuidesState {
+  verticalCenter: boolean;
+  horizontalCenter: boolean;
+}
+
+export interface BatchPhotoItem {
+  id: string;
+  image: SourceImage;
+  thumbnailUrl: string;
+}
+
+export interface HistogramData {
+  r: Uint32Array;
+  g: Uint32Array;
+  b: Uint32Array;
+  luma: Uint32Array;
+  maxVal: number;
+}
+
+export interface ColorPreset {
+  id: string;
+  name: string;
+  description: string;
+  swatch: [string, string];
+  adjustments: PhotoAdjustments;
+  curves?: Partial<CurvesState>;
+}
+
 export interface PhotoCardSettings {
   frameStyle: FrameStyleId;
   badgePosition: BadgePosition;
@@ -67,21 +112,15 @@ export interface PhotoCardSettings {
   logoOffsetX: number; // margin offset percentage of min(width, height)
   logoOffsetY: number; // margin offset percentage of min(width, height)
   useWhiteLogo: boolean;
+  useCustomLogo: boolean;
+  customAccentColor: string | null; // null uses frame style default accent color
+  reviewBadgeText: string; // customizable text for Customer Review badge capsule
   shadow: LogoShadowConfig;
   logoFreePos: LogoFreePosition | null; // free drag coordinate on canvas (null = perimeter preset)
   reviewFreePos: LogoFreePosition | null; // free drag coordinate for customer review badge
   logoRotation: number; // badge rotation in degrees (0, 90, 180, 270, etc.)
   reviewRotation: number; // review badge rotation in degrees
 }
-
-export type ExportFormat = "png" | "jpeg" | "webp";
-
-export interface ExportOptions {
-  format: ExportFormat;
-  quality: number; // 0.1 to 1.0 (for jpeg and webp)
-}
-
-export type SidebarTab = "frame" | "adjustments" | "curves";
 
 export interface NormalLogoSettings {
   placement: LogoPlacement | LogoSide;
@@ -90,7 +129,21 @@ export interface NormalLogoSettings {
   offsetX: number;
   offsetY: number;
   useWhite: boolean;
+  useCustomLogo: boolean;
   shadow: LogoShadowConfig;
+}
+
+export interface SavedUserPreset {
+  id: string;
+  name: string;
+  createdAt: number;
+  mode: AppMode;
+  aspectRatio: AspectRatioPreset;
+  fillMode: CanvasFillMode;
+  adjustments: PhotoAdjustments;
+  curves: CurvesState;
+  photocard: PhotoCardSettings;
+  normalLogo: NormalLogoSettings;
 }
 
 export type CurveChannel = "master" | "red" | "green" | "blue";
@@ -148,6 +201,11 @@ export interface PhotoGeometry {
   clampedPanY: number;
   drawX: number;
   drawY: number;
+  fillMode?: CanvasFillMode;
+  coverDrawX?: number;
+  coverDrawY?: number;
+  coverWidth?: number;
+  coverHeight?: number;
 }
 
 export interface LogoAsset {
@@ -162,11 +220,13 @@ export interface LogoAsset {
   error?: string | null;
 }
 
-export type OverlayAsset = LogoAsset;
-
 export interface EditorState {
   mode: AppMode;
   sourceImage: SourceImage | null;
+  aspectRatio: AspectRatioPreset;
+  fillMode: CanvasFillMode;
+  compareMode: CompareMode;
+  compareSplit: number; // 0 to 100 percent
   transform: TransformState;
   adjustments: PhotoAdjustments;
   curves: CurvesState;
@@ -176,6 +236,10 @@ export interface EditorState {
     default: LogoAsset;
     white: LogoAsset;
   };
+  customLogo: LogoAsset | null;
+  batchItems: BatchPhotoItem[];
+  activeBatchId: string | null;
+  snapGuides: SnapGuidesState;
   isExporting: boolean;
   statusMessage: { text: string; type: "info" | "success" | "error" | "warning" } | null;
 }

@@ -2,36 +2,46 @@ import type {
   EditorState,
   LogoFreePosition,
   PhotoGeometry,
+  SnapGuidesState,
   TransformState,
 } from "../types/index.ts";
 import { calculatePhotoGeometry, screenDeltaToOutputDelta } from "../core/geometry.ts";
 import { calculateLogoBounds } from "../core/logo-renderer.ts";
 import { calculateBadgeBounds } from "../core/dynamic-frame-renderer.ts";
-import { ZOOM_MAX, ZOOM_MIN } from "../config/assets.ts";
+import { ZOOM_MAX, ZOOM_MIN } from "../config/frame-styles.ts";
 
 export interface CanvasInteractionOptions {
   canvas: HTMLCanvasElement;
   getState: () => EditorState;
-  onTransformChange: (newTransform: TransformState) => void;
+  onTransformChange: (newTransform: TransformState, coalesceKey?: string) => void;
   onZoomChange?: (newZoom: number) => void;
-  onLogoFreePositionChange?: (pos: LogoFreePosition) => void;
-  onReviewFreePositionChange?: (pos: LogoFreePosition) => void;
+  onLogoFreePositionChange?: (pos: LogoFreePosition, coalesceKey?: string) => void;
+  onReviewFreePositionChange?: (pos: LogoFreePosition, coalesceKey?: string) => void;
+  onCompareSplitChange?: (splitPercent: number) => void;
+  onSnapGuidesChange?: (guides: SnapGuidesState) => void;
 }
+
+const SNAP_THRESHOLD_PERCENT = 1.5;
 
 export class CanvasInteraction {
   private canvas: HTMLCanvasElement;
   private getState: () => EditorState;
-  private onTransformChange: (newTransform: TransformState) => void;
+  private onTransformChange: (newTransform: TransformState, coalesceKey?: string) => void;
   private onZoomChange?: (newZoom: number) => void;
-  private onLogoFreePositionChange?: (pos: LogoFreePosition) => void;
-  private onReviewFreePositionChange?: (pos: LogoFreePosition) => void;
+  private onLogoFreePositionChange?: (pos: LogoFreePosition, coalesceKey?: string) => void;
+  private onReviewFreePositionChange?: (pos: LogoFreePosition, coalesceKey?: string) => void;
+  private onCompareSplitChange?: (splitPercent: number) => void;
+  private onSnapGuidesChange?: (guides: SnapGuidesState) => void;
 
   private isDragging = false;
-  private dragTarget: "photo" | "logo" | null = null;
+  private dragTarget: "photo" | "logo" | "split" | null = null;
   private draggedBadgeType: "logo" | "review" | null = null;
+  private dragOffsetXPercent = 0;
+  private dragOffsetYPercent = 0;
   private activePointerId: number | null = null;
   private lastClientX = 0;
   private lastClientY = 0;
+  private abortController = new AbortController();
 
   constructor(options: CanvasInteractionOptions) {
     this.canvas = options.canvas;
@@ -40,34 +50,42 @@ export class CanvasInteraction {
     this.onZoomChange = options.onZoomChange;
     this.onLogoFreePositionChange = options.onLogoFreePositionChange;
     this.onReviewFreePositionChange = options.onReviewFreePositionChange;
+    this.onCompareSplitChange = options.onCompareSplitChange;
+    this.onSnapGuidesChange = options.onSnapGuidesChange;
 
     this.bindEvents();
   }
 
   private bindEvents(): void {
+    const { signal } = this.abortController;
     this.canvas.style.touchAction = "none";
 
-    this.canvas.addEventListener("pointerdown", this.handlePointerDown);
-    this.canvas.addEventListener("pointermove", this.handlePointerMove);
-    this.canvas.addEventListener("pointerup", this.handlePointerUp);
-    this.canvas.addEventListener("pointercancel", this.handlePointerCancel);
-    this.canvas.addEventListener("wheel", this.handleWheel, { passive: false });
+    this.canvas.addEventListener("pointerdown", this.handlePointerDown, { signal });
+    this.canvas.addEventListener("pointermove", this.handlePointerMove, { signal });
+    this.canvas.addEventListener("pointerup", this.handlePointerUp, { signal });
+    this.canvas.addEventListener("pointercancel", this.handlePointerCancel, { signal });
+    this.canvas.addEventListener("wheel", this.handleWheel, { passive: false, signal });
   }
 
   public destroy(): void {
-    this.canvas.removeEventListener("pointerdown", this.handlePointerDown);
-    this.canvas.removeEventListener("pointermove", this.handlePointerMove);
-    this.canvas.removeEventListener("pointerup", this.handlePointerUp);
-    this.canvas.removeEventListener("pointercancel", this.handlePointerCancel);
-    this.canvas.removeEventListener("wheel", this.handleWheel);
+    this.abortController.abort();
   }
 
-  /**
-   * Identifies if pointer coordinates are over a logo or review badge box.
-   */
-  private getHitBadgeType(clientX: number, clientY: number): "logo" | "review" | null {
+  private isOverSplitDivider(clientX: number): boolean {
     const state = this.getState();
-    if (!state.sourceImage) return null;
+    if (state.compareMode !== "split" || !state.sourceImage) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0) return false;
+    const dividerX = rect.left + (state.compareSplit / 100) * rect.width;
+    return Math.abs(clientX - dividerX) <= 14;
+  }
+
+  private getHitBadgeInfo(
+    clientX: number,
+    clientY: number
+  ): { type: "logo" | "review"; centerXPercent: number; centerYPercent: number } | null {
+    const state = this.getState();
+    if (!state.sourceImage || state.compareMode === "hold-original") return null;
 
     const canvasRect = this.canvas.getBoundingClientRect();
     if (canvasRect.width <= 0 || canvasRect.height <= 0) return null;
@@ -79,11 +97,15 @@ export class CanvasInteraction {
     const scaleY = this.canvas.height / canvasRect.height;
     const backingX = cssX * scaleX;
     const backingY = cssY * scaleY;
-
     const hitPad = 14 * scaleX;
 
     if (state.mode === "logo-only") {
-      const logoAsset = state.normalLogo.useWhite ? state.logos.white : state.logos.default;
+      const logoAsset =
+        state.normalLogo.useCustomLogo && state.customLogo?.loaded
+          ? state.customLogo
+          : state.normalLogo.useWhite
+            ? state.logos.white
+            : state.logos.default;
       const bounds = calculateLogoBounds(
         this.canvas.width,
         this.canvas.height,
@@ -101,7 +123,12 @@ export class CanvasInteraction {
         backingY >= bounds.y - hitPad &&
         backingY <= bounds.y + bounds.height + hitPad;
 
-      return hit ? "logo" : null;
+      if (!hit) return null;
+      return {
+        type: "logo",
+        centerXPercent: ((bounds.x + bounds.width / 2) / this.canvas.width) * 100,
+        centerYPercent: ((bounds.y + bounds.height / 2) / this.canvas.height) * 100,
+      };
     }
 
     if (state.mode === "photocard") {
@@ -125,10 +152,10 @@ export class CanvasInteraction {
       for (const b of badges) {
         let localX = backingX;
         let localY = backingY;
+        const cx = b.x + b.width / 2;
+        const cy = b.y + b.height / 2;
 
         if (b.rotation !== 0) {
-          const cx = b.x + b.width / 2;
-          const cy = b.y + b.height / 2;
           const rad = (-b.rotation * Math.PI) / 180;
           const cos = Math.cos(rad);
           const sin = Math.sin(rad);
@@ -144,7 +171,11 @@ export class CanvasInteraction {
           localY >= b.y - hitPad &&
           localY <= b.y + b.height + hitPad
         ) {
-          return b.type;
+          return {
+            type: b.type,
+            centerXPercent: (cx / this.canvas.width) * 100,
+            centerYPercent: (cy / this.canvas.height) * 100,
+          };
         }
       }
     }
@@ -152,19 +183,48 @@ export class CanvasInteraction {
     return null;
   }
 
+  private getIdleCursor(hasBadgeHit: boolean, overSplit: boolean): string {
+    if (overSplit) return "ew-resize";
+    if (hasBadgeHit) return "move";
+    const state = this.getState();
+    return state.sourceImage && (state.transform.zoom > 1 || state.aspectRatio !== "original")
+      ? "grab"
+      : "default";
+  }
+
   private handlePointerDown = (e: PointerEvent): void => {
-    // Ignore non-primary mouse buttons (e.g., right-click for context menu)
     if (e.pointerType === "mouse" && e.button !== 0) return;
 
     const state = this.getState();
-    if (!state.sourceImage) return;
+    if (!state.sourceImage || this.isDragging) return;
 
-    if (this.isDragging) return;
+    if (this.isOverSplitDivider(e.clientX)) {
+      this.dragTarget = "split";
+      this.draggedBadgeType = null;
+      this.canvas.style.cursor = "ew-resize";
+    } else {
+      const hitBadge = this.getHitBadgeInfo(e.clientX, e.clientY);
+      this.dragTarget = hitBadge ? "logo" : "photo";
+      this.draggedBadgeType = hitBadge?.type ?? null;
 
-    // Determine drag target: logo/badge or photo
-    const hitBadge = this.getHitBadgeType(e.clientX, e.clientY);
-    this.dragTarget = hitBadge ? "logo" : "photo";
-    this.draggedBadgeType = hitBadge;
+      if (hitBadge) {
+        const canvasRect = this.canvas.getBoundingClientRect();
+        if (canvasRect.width > 0 && canvasRect.height > 0) {
+          const pointerXPercent = ((e.clientX - canvasRect.left) / canvasRect.width) * 100;
+          const pointerYPercent = ((e.clientY - canvasRect.top) / canvasRect.height) * 100;
+          this.dragOffsetXPercent = hitBadge.centerXPercent - pointerXPercent;
+          this.dragOffsetYPercent = hitBadge.centerYPercent - pointerYPercent;
+        } else {
+          this.dragOffsetXPercent = 0;
+          this.dragOffsetYPercent = 0;
+        }
+      } else {
+        this.dragOffsetXPercent = 0;
+        this.dragOffsetYPercent = 0;
+      }
+
+      this.canvas.style.cursor = "grabbing";
+    }
 
     this.isDragging = true;
     this.activePointerId = e.pointerId;
@@ -175,15 +235,14 @@ export class CanvasInteraction {
       this.canvas.setPointerCapture(e.pointerId);
     } catch {}
 
-    this.canvas.style.cursor = "grabbing";
     e.preventDefault();
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
-    // When hovering (not dragging), update cursor style if over logo
     if (!this.isDragging) {
-      const hitBadge = this.getHitBadgeType(e.clientX, e.clientY);
-      this.canvas.style.cursor = hitBadge ? "move" : "grab";
+      const overSplit = this.isOverSplitDivider(e.clientX);
+      const hitBadge = overSplit ? null : this.getHitBadgeInfo(e.clientX, e.clientY);
+      this.canvas.style.cursor = this.getIdleCursor(Boolean(hitBadge), overSplit);
       return;
     }
 
@@ -195,22 +254,43 @@ export class CanvasInteraction {
     const canvasRect = this.canvas.getBoundingClientRect();
     if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
 
-    // Case 1: Dragging Logo / Badge
+    // Case 0: Dragging Before/After Split Divider
+    if (this.dragTarget === "split") {
+      const splitPercent = Math.max(
+        5,
+        Math.min(95, ((e.clientX - canvasRect.left) / canvasRect.width) * 100)
+      );
+      this.onCompareSplitChange?.(Math.round(splitPercent * 10) / 10);
+      e.preventDefault();
+      return;
+    }
+
+    // Case 1: Dragging Logo / Badge with magnetic center snap guides
     if (this.dragTarget === "logo") {
-      const normX = Math.max(0, Math.min(100, ((e.clientX - canvasRect.left) / canvasRect.width) * 100));
-      const normY = Math.max(0, Math.min(100, ((e.clientY - canvasRect.top) / canvasRect.height) * 100));
+      const pointerXPercent = ((e.clientX - canvasRect.left) / canvasRect.width) * 100;
+      const pointerYPercent = ((e.clientY - canvasRect.top) / canvasRect.height) * 100;
+      let normX = Math.max(0, Math.min(100, pointerXPercent + this.dragOffsetXPercent));
+      let normY = Math.max(0, Math.min(100, pointerYPercent + this.dragOffsetYPercent));
+
+      const verticalCenter = Math.abs(normX - 50) <= SNAP_THRESHOLD_PERCENT;
+      const horizontalCenter = Math.abs(normY - 50) <= SNAP_THRESHOLD_PERCENT;
+      if (verticalCenter) normX = 50;
+      if (horizontalCenter) normY = 50;
+
+      this.onSnapGuidesChange?.({ verticalCenter, horizontalCenter });
+
       const pos: LogoFreePosition = {
         xPercent: Math.round(normX * 10) / 10,
         yPercent: Math.round(normY * 10) / 10,
       };
 
       if (state.mode === "logo-only") {
-        this.onLogoFreePositionChange?.(pos);
+        this.onLogoFreePositionChange?.(pos, "nl-drag");
       } else if (state.mode === "photocard") {
         if (this.draggedBadgeType === "review") {
-          this.onReviewFreePositionChange?.(pos);
+          this.onReviewFreePositionChange?.(pos, "pc-review-drag");
         } else {
-          this.onLogoFreePositionChange?.(pos);
+          this.onLogoFreePositionChange?.(pos, "pc-logo-drag");
         }
       }
       e.preventDefault();
@@ -220,42 +300,49 @@ export class CanvasInteraction {
     // Case 2: Panning Photo
     const deltaX = e.clientX - this.lastClientX;
     const deltaY = e.clientY - this.lastClientY;
-
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
 
-    // Convert CSS pixel drag to output photo coordinates
+    const currentGeo = calculatePhotoGeometry(
+      state.sourceImage.width,
+      state.sourceImage.height,
+      state.transform,
+      state.aspectRatio,
+      state.fillMode
+    );
+
     const { deltaOutputX, deltaOutputY } = screenDeltaToOutputDelta(
       deltaX,
       deltaY,
       canvasRect.width,
       canvasRect.height,
-      state.sourceImage.width,
-      state.sourceImage.height
+      currentGeo.outputWidth,
+      currentGeo.outputHeight
     );
-
-    const proposedPanX = state.transform.panX + deltaOutputX;
-    const proposedPanY = state.transform.panY + deltaOutputY;
 
     const geo: PhotoGeometry = calculatePhotoGeometry(
       state.sourceImage.width,
       state.sourceImage.height,
       {
         zoom: state.transform.zoom,
-        panX: proposedPanX,
-        panY: proposedPanY,
-      }
+        panX: state.transform.panX + deltaOutputX,
+        panY: state.transform.panY + deltaOutputY,
+      },
+      state.aspectRatio,
+      state.fillMode
     );
 
-    this.onTransformChange({
-      zoom: state.transform.zoom,
-      panX: geo.clampedPanX,
-      panY: geo.clampedPanY,
-    });
+    this.onTransformChange(
+      {
+        zoom: state.transform.zoom,
+        panX: geo.clampedPanX,
+        panY: geo.clampedPanY,
+      },
+      "pan"
+    );
 
     e.preventDefault();
   };
-
 
   private handlePointerUp = (e: PointerEvent): void => {
     if (e.pointerId !== this.activePointerId) return;
@@ -269,9 +356,17 @@ export class CanvasInteraction {
 
   private cleanupPointer(): void {
     if (!this.isDragging) return;
+    const wasLogoDrag = this.dragTarget === "logo";
     this.isDragging = false;
     this.dragTarget = null;
     this.draggedBadgeType = null;
+    this.dragOffsetXPercent = 0;
+    this.dragOffsetYPercent = 0;
+
+    if (wasLogoDrag) {
+      this.onSnapGuidesChange?.({ verticalCenter: false, horizontalCenter: false });
+    }
+
     if (this.activePointerId !== null) {
       try {
         if (this.canvas.hasPointerCapture(this.activePointerId)) {
@@ -280,7 +375,7 @@ export class CanvasInteraction {
       } catch {}
       this.activePointerId = null;
     }
-    this.canvas.style.cursor = "grab";
+    this.canvas.style.cursor = this.getIdleCursor(false, false);
   }
 
   private handleWheel = (e: WheelEvent): void => {
@@ -299,18 +394,19 @@ export class CanvasInteraction {
         zoom: newZoom,
         panX: state.transform.panX,
         panY: state.transform.panY,
-      }
+      },
+      state.aspectRatio,
+      state.fillMode
     );
 
-    const newTransform: TransformState = {
-      zoom: newZoom,
-      panX: geo.clampedPanX,
-      panY: geo.clampedPanY,
-    };
-
-    this.onTransformChange(newTransform);
-    if (this.onZoomChange) {
-      this.onZoomChange(newZoom);
-    }
+    this.onTransformChange(
+      {
+        zoom: newZoom,
+        panX: geo.clampedPanX,
+        panY: geo.clampedPanY,
+      },
+      "zoom"
+    );
+    this.onZoomChange?.(newZoom);
   };
 }

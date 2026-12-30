@@ -5,6 +5,7 @@ import type {
   LogoShadowConfig,
   LogoSide,
 } from "../types/index.ts";
+import { applyCanvasShadow, resetCanvasShadow } from "./canvas-utils.ts";
 
 export interface RenderLogoParams {
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -168,49 +169,15 @@ export function renderLogo({
     offsetYPercent
   );
 
-  // Apply shadow if enabled or default subtle contrast shadow
-  if (shadow && shadow.enabled) {
-    const shadowColorRgba = hexOrColorToRgba(shadow.color, shadow.opacity);
-    ctx.shadowColor = shadowColorRgba;
-    ctx.shadowBlur = shadow.blur;
-    ctx.shadowOffsetX = shadow.offsetX;
-    ctx.shadowOffsetY = shadow.offsetY;
-  } else {
-    // Default soft contrast shadow
-    const minDim = Math.min(canvasWidth, canvasHeight);
-    ctx.shadowColor = "rgba(0, 0, 0, 0.4)";
-    ctx.shadowBlur = Math.max(2, Math.round(minDim * 0.005));
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = Math.max(1, Math.round(minDim * 0.002));
-  }
+  // Apply resolution-independent shadow (custom or subtle default contrast shadow)
+  applyCanvasShadow(ctx, canvasWidth, canvasHeight, shadow, {
+    color: "rgba(0, 0, 0, 0.4)",
+    blurRatio: 0.005,
+    offsetYRatio: 0.002,
+  });
 
   ctx.drawImage(logo.bitmap, bounds.x, bounds.y, bounds.width, bounds.height);
 
+  resetCanvasShadow(ctx);
   ctx.restore();
-}
-
-/**
- * Converts hex or color string to rgba string with specified opacity.
- */
-function hexOrColorToRgba(color: string, opacity: number): string {
-  if (color.startsWith("#")) {
-    const hex = color.replace("#", "");
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    if (hex.length === 3) {
-      r = parseInt(hex[0] + hex[0], 16);
-      g = parseInt(hex[1] + hex[1], 16);
-      b = parseInt(hex[2] + hex[2], 16);
-    } else if (hex.length >= 6) {
-      r = parseInt(hex.substring(0, 2), 16);
-      g = parseInt(hex.substring(2, 4), 16);
-      b = parseInt(hex.substring(4, 6), 16);
-    }
-    return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, opacity))})`;
-  }
-  if (color.startsWith("rgb")) {
-    return color;
-  }
-  return `rgba(0, 0, 0, ${opacity})`;
 }

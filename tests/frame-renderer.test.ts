@@ -6,11 +6,55 @@ import {
 import { FRAME_STYLES } from "../src/config/frame-styles.ts";
 import type { BadgePosition, FrameStyleId, LogoAsset } from "../src/types/index.ts";
 
+interface MockFrameContext {
+  calls: string[];
+  shadowBlurs: number[];
+  shadowColors: string[];
+  save: () => void;
+  restore: () => void;
+  translate: (x: number, y: number) => void;
+  rotate: (rad: number) => void;
+  beginPath: () => void;
+  closePath: () => void;
+  stroke: () => void;
+  fill: () => void;
+  rect: (x: number, y: number, w: number, h: number) => void;
+  roundRect: (x: number, y: number, w: number, h: number, r: number) => void;
+  strokeRect: (x: number, y: number, w: number, h: number) => void;
+  fillRect: (x: number, y: number, w: number, h: number) => void;
+  moveTo: (x: number, y: number) => void;
+  lineTo: (x: number, y: number) => void;
+  arc: (x: number, y: number, r: number, sa: number, ea: number) => void;
+  measureText: (text: string) => { width: number };
+  fillText: (text: string, x: number, y: number) => void;
+  drawImage: () => void;
+  imageSmoothingEnabled: boolean;
+  imageSmoothingQuality: string;
+  strokeStyle: string;
+  fillStyle: string;
+  lineWidth: number;
+  lineCap: string;
+  shadowColor: string;
+  shadowBlur: number;
+  shadowOffsetX: number;
+  shadowOffsetY: number;
+  font: string;
+  textAlign: string;
+  textBaseline: string;
+}
+
 // Mock Canvas 2D context for headless unit testing
-function createMockContext() {
+function createMockContext(): MockFrameContext {
   const calls: string[] = [];
+  const shadowBlurs: number[] = [];
+  const shadowColors: string[] = [];
+  let _shadowBlur = 0;
+  let _shadowColor = "";
+
   return {
     calls,
+    shadowBlurs,
+    shadowColors,
     save: () => calls.push("save"),
     restore: () => calls.push("restore"),
     translate: (x: number, y: number) => calls.push(`translate(${x},${y})`),
@@ -41,14 +85,30 @@ function createMockContext() {
     fillStyle: "",
     lineWidth: 1,
     lineCap: "",
-    shadowColor: "",
-    shadowBlur: 0,
+    get shadowColor() {
+      return _shadowColor;
+    },
+    set shadowColor(val: string) {
+      _shadowColor = val;
+      shadowColors.push(val);
+    },
+    get shadowBlur() {
+      return _shadowBlur;
+    },
+    set shadowBlur(val: number) {
+      _shadowBlur = val;
+      shadowBlurs.push(val);
+    },
     shadowOffsetX: 0,
     shadowOffsetY: 0,
     font: "",
     textAlign: "left",
     textBaseline: "alphabetic",
-  } as unknown as CanvasRenderingContext2D;
+  };
+}
+
+function asCanvasCtx(mock: MockFrameContext): CanvasRenderingContext2D {
+  return mock as unknown as CanvasRenderingContext2D;
 }
 
 describe("Dynamic Frame Renderer", () => {
@@ -91,7 +151,7 @@ describe("Dynamic Frame Renderer", () => {
     it(`should render "${style}" frame on square aspect ratio (2000x2000)`, () => {
       const ctx = createMockContext();
       expect(() =>
-        renderDynamicFrame(ctx, 2000, 2000, style, {
+        renderDynamicFrame(asCanvasCtx(ctx), 2000, 2000, style, {
           badgePosition: "top-middle",
           logoAsset: dummyLogo,
         })
@@ -101,7 +161,7 @@ describe("Dynamic Frame Renderer", () => {
     it(`should render "${style}" frame on 4:3 landscape (4032x3024)`, () => {
       const ctx = createMockContext();
       expect(() =>
-        renderDynamicFrame(ctx, 4032, 3024, style, {
+        renderDynamicFrame(asCanvasCtx(ctx), 4032, 3024, style, {
           badgePosition: "bottom-middle",
           logoAsset: dummyLogo,
         })
@@ -111,7 +171,7 @@ describe("Dynamic Frame Renderer", () => {
     it(`should render "${style}" frame on 9:16 portrait (1080x1920)`, () => {
       const ctx = createMockContext();
       expect(() =>
-        renderDynamicFrame(ctx, 1080, 1920, style, {
+        renderDynamicFrame(asCanvasCtx(ctx), 1080, 1920, style, {
           badgePosition: "left-middle",
           logoAsset: dummyLogo,
         })
@@ -121,7 +181,7 @@ describe("Dynamic Frame Renderer", () => {
     it(`should render "${style}" frame on extreme panoramic (3840x1080)`, () => {
       const ctx = createMockContext();
       expect(() =>
-        renderDynamicFrame(ctx, 3840, 1080, style, {
+        renderDynamicFrame(asCanvasCtx(ctx), 3840, 1080, style, {
           badgePosition: "right-middle",
           logoAsset: dummyLogo,
         })
@@ -187,20 +247,20 @@ describe("Dynamic Frame Renderer", () => {
     it("should render Customer Review frame with text and sunburst rays without error", () => {
       const ctx = createMockContext();
       expect(() =>
-        renderDynamicFrame(ctx, 3000, 2000, "customer-review", {
+        renderDynamicFrame(asCanvasCtx(ctx), 3000, 2000, "customer-review", {
           badgePosition: "top-middle",
           logoAsset: dummyLogo,
           customerReviewSwap: false,
         })
       ).not.toThrow();
-      expect((ctx as any).calls).toContain("beginPath");
-      expect((ctx as any).calls).toContain("fill");
+      expect(ctx.calls).toContain("beginPath");
+      expect(ctx.calls).toContain("fill");
     });
 
     it("should render modern white customer review with dark text contrast without error", () => {
       const ctx = createMockContext();
       expect(() =>
-        renderDynamicFrame(ctx, 3000, 2000, "customer-review-white", {
+        renderDynamicFrame(asCanvasCtx(ctx), 3000, 2000, "customer-review-white", {
           badgePosition: "top-middle",
           logoAsset: dummyLogo,
         })
@@ -210,7 +270,7 @@ describe("Dynamic Frame Renderer", () => {
     it("should render double line customer review without error", () => {
       const ctx = createMockContext();
       expect(() =>
-        renderDynamicFrame(ctx, 3000, 2000, "customer-review-double", {
+        renderDynamicFrame(asCanvasCtx(ctx), 3000, 2000, "customer-review-double", {
           badgePosition: "bottom-middle",
           logoAsset: dummyLogo,
         })
@@ -278,8 +338,8 @@ describe("Dynamic Frame Renderer", () => {
 
     it("should not draw any frame elements when style is 'none'", () => {
       const ctx = createMockContext();
-      renderDynamicFrame(ctx, 2000, 2000, "none");
-      expect((ctx as any).calls.length).toBe(0);
+      renderDynamicFrame(asCanvasCtx(ctx), 2000, 2000, "none");
+      expect(ctx.calls.length).toBe(0);
     });
   });
 
@@ -303,7 +363,7 @@ describe("Dynamic Frame Renderer", () => {
     it("should render dynamic frame with custom margin and stroke multiplier without errors", () => {
       const ctx = createMockContext();
       expect(() =>
-        renderDynamicFrame(ctx, 1920, 1080, "delivery-update", {
+        renderDynamicFrame(asCanvasCtx(ctx), 1920, 1080, "delivery-update", {
           badgePosition: "bottom-middle",
           logoAsset: dummyLogo,
           marginPercent: 5.5,
@@ -311,6 +371,38 @@ describe("Dynamic Frame Renderer", () => {
           badgeScale: 0.25,
         })
       ).not.toThrow();
+    });
+
+    it("should clamp badge bounds inside tiny canvases (e.g. 100x100)", () => {
+      const bounds = calculateBadgeBounds(100, 100, "top-middle", "customer-review", false, 3.5, 0.45);
+      expect(bounds.length).toBe(2);
+      for (const b of bounds) {
+        expect(b.width).toBeLessThanOrEqual(96);
+        expect(b.height).toBeLessThanOrEqual(96);
+        expect(b.x).toBeGreaterThanOrEqual(0);
+        expect(b.y).toBeGreaterThanOrEqual(0);
+        expect(b.x + b.width).toBeLessThanOrEqual(100);
+        expect(b.y + b.height).toBeLessThanOrEqual(100);
+      }
+    });
+
+    it("should apply custom shadow configuration proportionally to PhotoCard badges", () => {
+      const ctx = createMockContext();
+      renderDynamicFrame(asCanvasCtx(ctx), 2000, 2000, "delivery-update", {
+        badgePosition: "top-middle",
+        logoAsset: dummyLogo,
+        shadow: {
+          enabled: true,
+          color: "#112233",
+          blur: 20,
+          offsetX: 0,
+          offsetY: 5,
+          opacity: 0.75,
+        },
+      });
+      // At 2000x2000 (scale = 2.0), blur=20 becomes 40 and color becomes rgba(17, 34, 51, 0.75)
+      expect(ctx.shadowBlurs).toContain(40);
+      expect(ctx.shadowColors).toContain("rgba(17, 34, 51, 0.75)");
     });
   });
 
@@ -347,15 +439,38 @@ describe("Dynamic Frame Renderer", () => {
 
     it("should apply canvas rotation transform when rendering rotated Logo and Customer Review badges", () => {
       const ctx = createMockContext();
-      renderDynamicFrame(ctx, 2000, 2000, "customer-review", {
+      renderDynamicFrame(asCanvasCtx(ctx), 2000, 2000, "customer-review", {
         badgePosition: "left-middle",
         logoAsset: dummyLogo,
         logoRotation: 270,
         reviewRotation: 90,
       });
 
-      const rotateCalls = (ctx as any).calls.filter((c: string) => c.startsWith("rotate("));
+      const rotateCalls = ctx.calls.filter((c) => c.startsWith("rotate("));
       expect(rotateCalls.length).toBe(2);
+    });
+  });
+
+  describe("Custom Brand Accent Color & Review Badge Text", () => {
+    it("applies customAccentColor override to frame and badge styling", () => {
+      const ctx = createMockContext();
+      renderDynamicFrame(asCanvasCtx(ctx), 2000, 2000, "delivery-update", {
+        badgePosition: "top-middle",
+        logoAsset: dummyLogo,
+        customAccentColor: "#6366F1",
+      });
+      expect(ctx.strokeStyle).toBe("#6366F1");
+    });
+
+    it("renders custom review badge text including Bangla text", () => {
+      const ctx = createMockContext();
+      renderDynamicFrame(asCanvasCtx(ctx), 2000, 2000, "customer-review", {
+        badgePosition: "top-middle",
+        logoAsset: dummyLogo,
+        reviewBadgeText: "গ্রাহক রিভিউ",
+      });
+      const textCall = ctx.calls.find((c) => c.startsWith("fillText("));
+      expect(textCall).toContain("গ্রাহক রিভিউ");
     });
   });
 });
